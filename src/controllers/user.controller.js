@@ -1,6 +1,9 @@
 /* global Buffer */
 const crypto = require("crypto");
 const { sql, getPool } = require("../config/db");
+const { loadSqlQueries } = require("../config/sqlLoader");
+
+const userSql = loadSqlQueries("users.sql");
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -63,13 +66,7 @@ async function getUserStats(pool, userId) {
   const res = await pool
     .request()
     .input("userId", sql.Int, userId)
-    .query(`
-      SELECT
-        COUNT(*) AS jobsDone,
-        ISNULL(SUM(reward), 0) AS totalEarned
-      FROM Jobs
-      WHERE worker_id = @userId AND status = 'done'
-    `);
+    .query(userSql.getUserStats);
   return res.recordset[0] || { jobsDone: 0, totalEarned: 0 };
 }
 
@@ -94,13 +91,13 @@ const authUser = async (req, res) => {
     let existing = await pool
       .request()
       .input("email", sql.VarChar(100), email)
-      .query("SELECT * FROM Users WHERE email = @email");
+      .query(userSql.findUserByEmail);
 
     if (existing.recordset.length === 0 && rawPhone) {
       existing = await pool
         .request()
         .input("phone", sql.VarChar(20), rawPhone)
-        .query("SELECT * FROM Users WHERE phone = @phone");
+        .query(userSql.findUserByPhone);
     }
 
     if (existing.recordset.length > 0) {
@@ -125,17 +122,13 @@ const authUser = async (req, res) => {
           .input("phone", sql.VarChar(20), nextPhone)
           .input("cccd", sql.VarChar(20), nextCccd)
           .input("address", sql.NVarChar(255), nextAddress)
-          .query(`
-            UPDATE Users
-            SET full_name = @full_name, phone = @phone, cccd = @cccd, address = @address
-            WHERE id = @id
-          `);
+          .query(userSql.updateAuthProfile);
       }
 
       const refreshed = await pool
         .request()
         .input("id", sql.Int, user.id)
-        .query("SELECT * FROM Users WHERE id = @id");
+        .query(userSql.findUserById);
       const stats = await getUserStats(pool, user.id);
       return res.status(200).json({ user: formatUserRow(refreshed.recordset[0], stats) });
     }
@@ -152,11 +145,7 @@ const authUser = async (req, res) => {
       .input("phone", sql.VarChar(20), rawPhone || null)
       .input("cccd", sql.VarChar(20), rawCccd || null)
       .input("address", sql.NVarChar(255), address)
-      .query(`
-        INSERT INTO Users (full_name, email, password, phone, cccd, address)
-        OUTPUT INSERTED.*
-        VALUES (@full_name, @email, @password, @phone, @cccd, @address)
-      `);
+      .query(userSql.insertUser);
 
     const created = inserted.recordset[0];
     return res.status(201).json({ user: formatUserRow(created, { jobsDone: 0, totalEarned: 0 }) });
@@ -170,17 +159,7 @@ const authUser = async (req, res) => {
 const getTopTaskers = async (req, res) => {
   try {
     const pool = await getPool();
-    const result = await pool.request().query(`
-      SELECT TOP 10
-        u.id,
-        u.full_name,
-        u.cccd,
-        COUNT(CASE WHEN j.status = 'done' THEN 1 END) AS jobsDone
-      FROM Users u
-      LEFT JOIN Jobs j ON j.worker_id = u.id
-      GROUP BY u.id, u.full_name, u.cccd, u.created_at
-      ORDER BY jobsDone DESC, u.created_at DESC
-    `);
+    const result = await pool.request().query(userSql.getTopTaskers);
 
     const taskers = result.recordset.map((r) => {
       const jobsDone = Number(r.jobsDone || 0);
@@ -214,7 +193,7 @@ const getUserById = async (req, res) => {
     const result = await pool
       .request()
       .input("id", sql.Int, id)
-      .query("SELECT * FROM Users WHERE id = @id");
+      .query(userSql.findUserById);
 
     if (result.recordset.length === 0) {
       return res.status(404).json({ error: "Không tìm thấy người dùng" });
@@ -240,7 +219,7 @@ const updateUser = async (req, res) => {
     const current = await pool
       .request()
       .input("id", sql.Int, id)
-      .query("SELECT * FROM Users WHERE id = @id");
+      .query(userSql.findUserById);
 
     if (current.recordset.length === 0) {
       return res.status(404).json({ error: "Không tìm thấy người dùng" });
@@ -259,7 +238,7 @@ const updateUser = async (req, res) => {
         .request()
         .input("email", sql.VarChar(100), email)
         .input("id", sql.Int, id)
-        .query("SELECT id FROM Users WHERE email = @email AND id <> @id");
+        .query(userSql.checkDuplicateEmail);
       if (dup.recordset.length > 0) {
         return res.status(409).json({ error: "Email này đã được sử dụng bởi tài khoản khác" });
       }
@@ -273,16 +252,12 @@ const updateUser = async (req, res) => {
       .input("phone", sql.VarChar(20), phone)
       .input("address", sql.NVarChar(255), address)
       .input("cccd", sql.VarChar(20), cccd)
-      .query(`
-        UPDATE Users
-        SET full_name = @full_name, email = @email, phone = @phone, address = @address, cccd = @cccd
-        WHERE id = @id
-      `);
+      .query(userSql.updateUserProfile);
 
     const updated = await pool
       .request()
       .input("id", sql.Int, id)
-      .query("SELECT * FROM Users WHERE id = @id");
+      .query(userSql.findUserById);
     const stats = await getUserStats(pool, id);
     return res.status(200).json({ user: formatUserRow(updated.recordset[0], stats) });
   } catch (err) {
