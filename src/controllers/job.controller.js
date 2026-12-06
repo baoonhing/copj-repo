@@ -1,8 +1,5 @@
 const { sql, getPool } = require("../config/db");
-const { loadSqlQueries } = require("../config/sqlLoader");
 const { broadcast } = require("../realtime/wsHub");
-
-const jobSql = loadSqlQueries("jobs.sql");
 
 function parseImages(raw) {
   if (!raw) return [];
@@ -39,11 +36,25 @@ function mapJobRow(row) {
   };
 }
 
+const JOB_SELECT_QUERY = `
+  SELECT
+    j.*,
+    u.full_name AS poster_name,
+    u.phone AS poster_phone,
+    u.cccd AS poster_cccd,
+    (SELECT COUNT(*) FROM Jobs j2 WHERE j2.worker_id = u.id AND j2.status = 'done') AS poster_jobs_done,
+    w.full_name AS worker_name,
+    w.phone AS worker_phone
+  FROM Jobs j
+  INNER JOIN Users u ON j.user_id = u.id
+  LEFT JOIN Users w ON j.worker_id = w.id
+`;
+
 async function fetchJobById(pool, id) {
   const res = await pool
     .request()
     .input("id", sql.Int, id)
-    .query(jobSql.getJobById);
+    .query(`${JOB_SELECT_QUERY} WHERE j.id = @id`);
   return res.recordset.length > 0 ? mapJobRow(res.recordset[0]) : null;
 }
 
@@ -51,7 +62,11 @@ async function fetchJobById(pool, id) {
 const listJobs = async (req, res) => {
   try {
     const pool = await getPool();
-    const result = await pool.request().query(jobSql.listVisibleJobs);
+    const result = await pool.request().query(`
+      ${JOB_SELECT_QUERY}
+      WHERE ISNULL(j.hidden_by_poster, 0) = 0
+      ORDER BY j.created_at DESC, j.id DESC
+    `);
 
     return res.status(200).json({ jobs: result.recordset.map(mapJobRow) });
   } catch (err) {
@@ -72,7 +87,12 @@ const getRevenueByUser = async (req, res) => {
     const result = await pool
       .request()
       .input("userId", sql.Int, userId)
-      .query(jobSql.getCompletedJobsByWorker);
+      .query(`
+        SELECT id, title, reward, job_type, created_at
+        FROM Jobs
+        WHERE worker_id = @userId AND status = 'done'
+        ORDER BY created_at DESC, id DESC
+      `);
 
     const rows = result.recordset;
     const now = new Date();
@@ -223,7 +243,17 @@ const createJob = async (req, res) => {
       .input("description", sql.NVarChar(sql.MAX), description)
       .input("experience", sql.NVarChar(100), experience)
       .input("images", sql.NVarChar(sql.MAX), imagesJson)
-      .query(jobSql.createJob);
+      .query(`
+        INSERT INTO Jobs (
+          user_id, title, location, reward, job_type, time_option,
+          description, status, experience, images, hidden_by_poster
+        )
+        OUTPUT INSERTED.id
+        VALUES (
+          @user_id, @title, @location, @reward, @job_type, @time_option,
+          @description, 'pending', @experience, @images, 0
+        )
+      `);
 
     const job = await fetchJobById(pool, inserted.recordset[0].id);
     broadcast("jobs:changed", { action: "created", job });
@@ -271,7 +301,17 @@ const updateJob = async (req, res) => {
       .input("time_option", sql.NVarChar(50), timeOption)
       .input("description", sql.NVarChar(sql.MAX), description)
       .input("images", sql.NVarChar(sql.MAX), imagesJson)
-      .query(jobSql.updateJob);
+      .query(`
+        UPDATE Jobs
+        SET title = @title,
+            location = @location,
+            reward = @reward,
+            job_type = @job_type,
+            time_option = @time_option,
+            description = @description,
+            images = @images
+        WHERE id = @id
+      `);
 
     const job = await fetchJobById(pool, id);
     broadcast("jobs:changed", { action: "updated", job });
@@ -304,7 +344,11 @@ const transitionJobStatus = async (req, res) => {
         .request()
         .input("id", sql.Int, id)
         .input("workerId", sql.Int, actorId)
-        .query(jobSql.acceptJob);
+        .query(`
+          UPDATE Jobs
+          SET status = 'accepted', worker_id = @workerId
+          WHERE id = @id AND status = 'pending' AND user_id <> @workerId AND ISNULL(hidden_by_poster, 0) = 0
+        `);
       if (result.rowsAffected[0] === 0) {
         return res.status(409).json({
           error: "Không thể nhận việc (công việc đã có người nhận, đã ẩn, hoặc là bài của chính bạn)",
@@ -315,7 +359,11 @@ const transitionJobStatus = async (req, res) => {
         .request()
         .input("id", sql.Int, id)
         .input("workerId", sql.Int, actorId)
-        .query(jobSql.startJob);
+        .query(`
+          UPDATE Jobs
+          SET status = 'doing'
+          WHERE id = @id AND status = 'accepted' AND worker_id = @workerId
+        `);
       if (result.rowsAffected[0] === 0) {
         return res.status(409).json({ error: "Chỉ người đã nhận việc mới có thể bắt đầu" });
       }
@@ -324,7 +372,11 @@ const transitionJobStatus = async (req, res) => {
         .request()
         .input("id", sql.Int, id)
         .input("actorId", sql.Int, actorId)
-        .query(jobSql.completeJob);
+        .query(`
+          UPDATE Jobs
+          SET status = 'done'
+          WHERE id = @id AND status IN ('accepted', 'doing') AND (worker_id = @actorId OR user_id = @actorId)
+        `);
       if (result.rowsAffected[0] === 0) {
         return res.status(409).json({ error: "Không thể đánh dấu hoàn thành công việc này" });
       }
@@ -333,7 +385,11 @@ const transitionJobStatus = async (req, res) => {
         .request()
         .input("id", sql.Int, id)
         .input("workerId", sql.Int, actorId)
-        .query(jobSql.cancelJob);
+        .query(`
+          UPDATE Jobs
+          SET status = 'pending', worker_id = NULL
+          WHERE id = @id AND status IN ('accepted', 'doing') AND worker_id = @workerId
+        `);
       if (result.rowsAffected[0] === 0) {
         return res.status(409).json({ error: "Không thể huỷ nhận việc lúc này" });
       }
@@ -346,7 +402,7 @@ const transitionJobStatus = async (req, res) => {
         .request()
         .input("id", sql.Int, id)
         .input("reward", sql.Int, reward)
-        .query(jobSql.negotiateJobReward);
+        .query("UPDATE Jobs SET reward = @reward WHERE id = @id");
     } else {
       return res.status(400).json({ error: "Hành động không hợp lệ" });
     }
@@ -371,10 +427,10 @@ const deleteJob = async (req, res) => {
 
     const pool = await getPool();
     const request = pool.request().input("id", sql.Int, id);
-    let query = jobSql.hideJobAny;
+    let query = "UPDATE Jobs SET hidden_by_poster = 1 WHERE id = @id";
     if (userId) {
       request.input("userId", sql.Int, userId);
-      query = jobSql.hideJobByPoster;
+      query += " AND user_id = @userId";
     }
     const result = await request.query(query);
     if (result.rowsAffected[0] === 0) {

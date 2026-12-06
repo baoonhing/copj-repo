@@ -1,8 +1,5 @@
 const { sql, getPool } = require("../config/db");
-const { loadSqlQueries } = require("../config/sqlLoader");
 const { sendToUsers } = require("../realtime/wsHub");
-
-const messageSql = loadSqlQueries("messages.sql");
 
 // GET /api/messages/conversations/:userId
 const listConversations = async (req, res) => {
@@ -16,7 +13,39 @@ const listConversations = async (req, res) => {
     const result = await pool
       .request()
       .input("userId", sql.Int, userId)
-      .query(messageSql.listConversations);
+      .query(`
+        WITH Ranked AS (
+          SELECT
+            m.id,
+            m.sender_id,
+            m.receiver_id,
+            m.job_id,
+            m.content,
+            m.created_at,
+            CASE WHEN m.sender_id = @userId THEN m.receiver_id ELSE m.sender_id END AS peer_id,
+            ROW_NUMBER() OVER (
+              PARTITION BY CASE WHEN m.sender_id = @userId THEN m.receiver_id ELSE m.sender_id END
+              ORDER BY m.created_at DESC, m.id DESC
+            ) AS rn
+          FROM Messages m
+          WHERE m.sender_id = @userId OR m.receiver_id = @userId
+        )
+        SELECT
+          r.id,
+          r.peer_id,
+          r.job_id,
+          r.content AS last_message,
+          r.created_at,
+          r.sender_id,
+          u.full_name AS peer_name,
+          u.cccd AS peer_cccd,
+          j.title AS job_title
+        FROM Ranked r
+        INNER JOIN Users u ON u.id = r.peer_id
+        LEFT JOIN Jobs j ON j.id = r.job_id
+        WHERE r.rn = 1
+        ORDER BY r.created_at DESC, r.id DESC
+      `);
 
     const conversations = result.recordset.map((r) => ({
       id: String(r.peer_id),
@@ -54,19 +83,35 @@ const getThread = async (req, res) => {
       .input("userId", sql.Int, userId)
       .input("peerId", sql.Int, peerId);
 
-    const hasJobFilter = Number.isInteger(jobId) && jobId > 0;
-    if (hasJobFilter) {
+    let whereJob = "";
+    if (Number.isInteger(jobId) && jobId > 0) {
       request.input("jobId", sql.Int, jobId);
+      whereJob = "AND (m.job_id = @jobId OR m.job_id IS NULL)";
     }
 
-    const result = await request.query(
-      hasJobFilter ? messageSql.getThreadByJob : messageSql.getThreadAll,
-    );
+    const result = await request.query(`
+      SELECT
+        m.id,
+        m.sender_id,
+        m.receiver_id,
+        m.job_id,
+        m.content,
+        m.created_at,
+        s.full_name AS sender_name,
+        r.full_name AS receiver_name
+      FROM Messages m
+      INNER JOIN Users s ON s.id = m.sender_id
+      INNER JOIN Users r ON r.id = m.receiver_id
+      WHERE ((m.sender_id = @userId AND m.receiver_id = @peerId)
+          OR (m.sender_id = @peerId AND m.receiver_id = @userId))
+      ${whereJob}
+      ORDER BY m.created_at ASC, m.id ASC
+    `);
 
     const peerRes = await pool
       .request()
       .input("peerId", sql.Int, peerId)
-      .query(messageSql.getPeerInfo);
+      .query("SELECT id, full_name, cccd FROM Users WHERE id = @peerId");
     const peerRow = peerRes.recordset[0];
 
     return res.status(200).json({
@@ -110,7 +155,11 @@ const sendMessage = async (req, res) => {
       .input("receiver_id", sql.Int, receiverId)
       .input("job_id", sql.Int, jobId)
       .input("content", sql.NVarChar(sql.MAX), content)
-      .query(messageSql.insertMessage);
+      .query(`
+        INSERT INTO Messages (sender_id, receiver_id, job_id, content)
+        OUTPUT INSERTED.*
+        VALUES (@sender_id, @receiver_id, @job_id, @content)
+      `);
 
     const msg = inserted.recordset[0];
     sendToUsers([senderId, receiverId], "message:new", { message: msg });

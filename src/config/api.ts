@@ -60,13 +60,29 @@ export function resolveAssetUrl(uri?: string | null): string | undefined {
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    const isAbort = (err as Error)?.name === "AbortError";
+    throw new Error(
+      isAbort
+        ? `Quá thời gian kết nối tới máy chủ (${API_BASE_URL}). Hãy chạy bằng "npm start" để bật cả backend cổng 5000.`
+        : `Không kết nối được tới máy chủ (${API_BASE_URL}). Hãy chắc chắn đã chạy "npm start" và cùng Wi-Fi.`,
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const text = await response.text();
   let data: any = {};
