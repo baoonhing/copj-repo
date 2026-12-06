@@ -1,18 +1,47 @@
 import { AccountPage } from "@/components/account/AccountPage";
+import { API_BASE_URL, getCurrentUser } from "@/config/api";
+import { router, useFocusEffect } from "expo-router";
 import { BriefcaseBusiness, CheckCircle2, Clock3, XCircle } from "lucide-react-native";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const jobs = [
-  { title: "Nhận hàng Shopee cổng sau KTX khu B", type: "Urgency", date: "12/10/2026", price: "30.000đ", status: "Hoàn thành" },
-  { title: "Dắt cún đi dạo tại công viên KTX", type: "Pet", date: "08/10/2026", price: "20.000đ", status: "Hoàn thành" },
-  { title: "Phụ chuyển phòng trọ", type: "Moving", date: "02/10/2026", price: "75.000đ", status: "Đã hủy" },
-  { title: "Hỗ trợ dọn vệ sinh căn hộ", type: "Cleaning", date: "Hôm nay", price: "120.000đ", status: "Đang thực hiện" },
-];
+type HistoryJob = { id: string; title: string; type: string; date: string; price: string; status: string };
 const filters = ["Tất cả", "Đang làm", "Hoàn thành", "Đã hủy"];
 
 export default function JobHistoryScreen() {
   const [filter, setFilter] = useState("Tất cả");
+  const [jobs, setJobs] = useState<HistoryJob[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const user = getCurrentUser();
+      if (!user?.id) {
+        setJobs([]);
+        return;
+      }
+      fetch(`${API_BASE_URL}/api/jobs/worker/${user.id}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mapped: HistoryJob[] = rows.map((r: any) => ({
+            id: String(r.id),
+            title: r.title,
+            type: r.job_type || "Công việc",
+            date: r.time_option || "Hôm nay",
+            price: `${Number(r.reward || 0).toLocaleString("vi-VN")}đ`,
+            status:
+              r.status === "done"
+                ? "Hoàn thành"
+                : r.status === "doing" || r.status === "accepted"
+                ? "Đang thực hiện"
+                : "Đã hủy",
+          }));
+          setJobs(mapped);
+        })
+        .catch(() => {});
+    }, [])
+  );
+
   const shown = jobs.filter((job) => filter === "Tất cả" || (filter === "Đang làm" ? job.status === "Đang thực hiện" : job.status === filter));
   return (
     <AccountPage title="Lịch sử công việc" subtitle="Theo dõi những công việc bạn đã nhận và thu nhập tương ứng.">
@@ -24,11 +53,15 @@ export default function JobHistoryScreen() {
         const canceled = job.status === "Đã hủy";
         const Icon = done ? CheckCircle2 : canceled ? XCircle : Clock3;
         return (
-          <View key={job.title} style={styles.card}>
+          <Pressable
+            key={job.id}
+            style={styles.card}
+            onPress={() => router.push({ pathname: "/ChitietCV", params: { id: job.id } } as never)}
+          >
             <View style={styles.cardTop}><View style={styles.icon}><BriefcaseBusiness size={18} color="#e96d70" /></View><Text style={styles.category}>{job.type}</Text><View style={styles.status}><Icon size={14} color={done ? "#3caa72" : canceled ? "#999" : "#e4a330"} /><Text style={[styles.statusText, { color: done ? "#329964" : canceled ? "#888" : "#be8521" }]}>{job.status}</Text></View></View>
             <Text style={styles.title}>{job.title}</Text>
             <View style={styles.bottom}><Text style={styles.date}>{job.date}</Text><Text style={styles.price}>{job.price}</Text></View>
-          </View>
+          </Pressable>
         );
       })}
       {shown.length === 0 ? <Text style={styles.empty}>Chưa có công việc ở trạng thái này.</Text> : null}

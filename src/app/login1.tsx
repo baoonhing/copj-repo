@@ -1,6 +1,8 @@
-import { router } from "expo-router";
+import { API_BASE_URL, setCurrentUser } from "@/config/api";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   StyleSheet,
   Text,
   TextInput,
@@ -10,10 +12,17 @@ import {
 import { OtpInput } from "react-native-otp-entry";
 import { SafeAreaView } from "react-native-safe-area-context";
 export default function Login1Screen({}) {
+  const { email, fullName, password } = useLocalSearchParams<{
+    email?: string;
+    fullName?: string;
+    password?: string;
+  }>();
   const [phone, setPhone] = useState("");
   const [OTP, setOTP] = useState("");
   const [error, setError] = useState("");
   const [cccd, setCccd] = useState("");
+  const [loading, setLoading] = useState(false);
+
   const handleSendOTP = () => {
     if (phone.length !== 10) {
       setError("Lỗi! Số điện thoại không hợp lệ");
@@ -21,12 +30,48 @@ export default function Login1Screen({}) {
     }
     setError("");
   };
+
+  const handleRegisterAndContinue = async () => {
+    if (!email || !fullName || !password) {
+      setError("Thiếu thông tin tên, email hoặc mật khẩu. Vui lòng quay lại!");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError("");
+      const response = await fetch(`${API_BASE_URL}/api/user/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: String(fullName),
+          email: String(email),
+          password: String(password),
+          phone: phone.trim() || null,
+          cccd: cccd.trim() || null,
+        }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.message || "Đăng ký thất bại!");
+        return;
+      }
+
+      setCurrentUser(data.user);
+      router.replace("/tabs/homepage");
+    } catch (err) {
+      setError("Không kết nối được tới server! Hãy kiểm tra API_BASE_URL.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleCheckOTP = () => {
-    router.push("/tabs/homepage");
+    handleRegisterAndContinue();
   };
   const handleNext = () => {
-    console.log("CCCD:", cccd);
-    router.push("/tabs/homepage");
+    handleRegisterAndContinue();
   };
   return (
     <SafeAreaView style={styles.container}>

@@ -1,8 +1,10 @@
+import { API_BASE_URL, getCurrentUser } from '@/config/api';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -97,6 +99,7 @@ const STATUS_META = {
   open: { text: 'Đang chờ người nhận', bg: '#EEF4FF', color: '#3B7DDD' },
   accepted: { text: 'Đã nhận việc', bg: '#EAFBD6', color: '#2B6A00' },
   doing: { text: 'Đang thực hiện', bg: '#FFF3D6', color: '#B26B00' },
+  pending_confirm: { text: 'Chờ người đăng xác nhận', bg: '#FFF3D6', color: '#B26B00' },
   done: { text: 'Đã hoàn thành', bg: '#E8E8E8', color: '#555' },
 };
 
@@ -162,9 +165,75 @@ function Sheet({
 export default function ChitietCVScreen() {
   const params = useLocalSearchParams();
   const jobId = (params.id as string) || '1';
-  const job = JOBS_DATA[jobId] || JOBS_DATA['1'];
+  const isDbJob = /^\d+$/.test(jobId);
+  const [job, setJob] = useState<any>(
+    isDbJob
+      ? {
+          id: jobId,
+          user_id: null,
+          poster: 'Đang tải...',
+          rating: '0.0 (mới)',
+          postedAgo: '',
+          title: 'Đang tải chi tiết công việc...',
+          desc: '',
+          urgentText: 'CÔNG VIỆC',
+          pay: 0,
+          time: '',
+          date: '',
+          location: '',
+          tags: [] as string[],
+          images: [] as string[],
+        }
+      : JOBS_DATA[jobId] || JOBS_DATA['1']
+  );
 
-  const [status, setStatus] = useState<'open' | 'accepted' | 'doing' | 'done'>('open');
+  useEffect(() => {
+    if (!isDbJob) return;
+    fetch(`${API_BASE_URL}/api/jobs/${jobId}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Lỗi tải dữ liệu');
+        return data;
+      })
+      .then((row) => {
+        let parsedImages: string[] = [];
+        if (row.images) {
+          try {
+            parsedImages = JSON.parse(row.images);
+          } catch {}
+        }
+        setJob({
+          id: String(row.id),
+          user_id: row.user_id,
+          poster: row.poster_name || 'Người dùng',
+          rating: '0.0 (mới)',
+          postedAgo: 'Vừa đăng tải',
+          title: row.title || '',
+          desc: row.description || 'Không có mô tả thêm.',
+          urgentText: row.job_type ? `${row.job_type.toUpperCase()} - ${row.time_option || 'Linh hoạt'}` : 'CÔNG VIỆC',
+          pay: Number(row.reward || 0),
+          time: row.time_option || 'Ngay bây giờ',
+          date: 'Hôm nay',
+          location: row.location || 'Chưa cập nhật địa điểm',
+          tags: [row.job_type || 'Khác', row.experience || 'Không yêu cầu kinh nghiệm'],
+          images: Array.isArray(parsedImages) ? parsedImages : [],
+        });
+        if (row.status === 'accepted' || row.status === 'doing' || row.status === 'pending_confirm' || row.status === 'done') {
+          setStatus(row.status);
+        } else {
+          setStatus('open');
+        }
+      })
+      .catch((err) => {
+        setJob((prev: any) => ({
+          ...prev,
+          title: 'Không tải được chi tiết công việc',
+          desc: err?.message || 'Vui lòng kiểm tra lại kết nối Backend.',
+        }));
+      });
+  }, [jobId, isDbJob]);
+
+  const [status, setStatus] = useState<'open' | 'accepted' | 'doing' | 'pending_confirm' | 'done'>('open');
   const [saved, setSaved] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'accept' | 'cancel' | 'finish' | 'chat' | 'rate' | null>(null);
@@ -178,7 +247,7 @@ export default function ChitietCVScreen() {
   ]);
   const [draft, setDraft] = useState('');
   const toastTimer = useRef<any>(null);
-  const chatScroll = useRef<ScrollView>(null);
+  const chatScroll = useRef<any>(null);
 
   const pay = agreedPay || job.pay;
   const meta = STATUS_META[status];
@@ -198,7 +267,30 @@ export default function ChitietCVScreen() {
     showToast(saved ? 'Đã bỏ lưu công việc' : 'Đã lưu công việc');
   };
 
-  const confirmAccept = () => {
+  const confirmAccept = async () => {
+    const user = getCurrentUser();
+    if (!user?.id) {
+      Alert.alert("Thông báo", "Vui lòng đăng nhập để nhận việc!");
+      return;
+    }
+    if (isDbJob) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/jobs/${jobId}/accept`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ worker_id: user.id }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          Alert.alert("Không thể nhận việc", data.message || "Có lỗi xảy ra.");
+          setSheet(null);
+          return;
+        }
+      } catch {
+        Alert.alert("Lỗi", "Không kết nối được tới server!");
+        return;
+      }
+    }
     setSheet(null);
     setStatus('accepted');
     showToast('Đã nhận việc. Hãy có mặt đúng giờ nhé!');
@@ -221,12 +313,39 @@ export default function ChitietCVScreen() {
 
   const startJob = () => {
     setStatus('doing');
+    if (isDbJob) {
+      fetch(`${API_BASE_URL}/api/jobs/${jobId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'doing' }),
+      }).catch(() => {});
+    }
     showToast('Bắt đầu thực hiện công việc');
   };
 
   const confirmFinish = () => {
+    setStatus('pending_confirm');
+    setSheet(null);
+    if (isDbJob) {
+      fetch(`${API_BASE_URL}/api/jobs/${jobId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'pending_confirm' }),
+      }).catch(() => {});
+    }
+    Alert.alert('Đã gửi yêu cầu', 'Đang đợi xác nhận hoàn thành từ người đăng việc.');
+  };
+
+  const confirmOwnerDone = () => {
     setStatus('done');
-    setSheet('rate');
+    if (isDbJob) {
+      fetch(`${API_BASE_URL}/api/jobs/${jobId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      }).catch(() => {});
+    }
+    Alert.alert('Giải ngân thành công', 'Bạn đã giải ngân thù lao thành công!');
   };
 
   const submitRating = () => {
@@ -266,7 +385,35 @@ export default function ChitietCVScreen() {
     setTimeout(() => chatScroll.current?.scrollToEnd({ animated: true }), 100);
   };
 
+  const isOwner = Boolean(getCurrentUser()?.id && job.user_id && getCurrentUser()?.id === job.user_id);
+
   const renderActions = () => {
+    if (isOwner) {
+      if (status === 'pending_confirm') {
+        return (
+          <TouchableOpacity style={styles.primaryBtn} onPress={confirmOwnerDone} activeOpacity={0.8}>
+            <Ionicons name="checkmark-done-circle" size={22} color={COLORS.greenText} />
+            <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>Xác nhận hoàn thành</Text>
+          </TouchableOpacity>
+        );
+      }
+      return (
+        <View style={{ padding: 14, borderRadius: 12, backgroundColor: '#f3f4f6', alignItems: 'center', marginTop: 12 }}>
+          <Text style={{ color: '#4b5563', fontWeight: '600', fontSize: 14 }}>
+            {status === 'done' ? 'Công việc này đã hoàn thành' : 'Đây là công việc bạn đã đăng'}
+          </Text>
+        </View>
+      );
+    }
+    if (status === 'pending_confirm') {
+      return (
+        <View style={{ padding: 14, borderRadius: 12, backgroundColor: '#FFF3D6', alignItems: 'center', marginTop: 12 }}>
+          <Text style={{ color: '#B26B00', fontWeight: '600', fontSize: 14 }}>
+            Đang đợi xác nhận hoàn thành từ người đăng việc
+          </Text>
+        </View>
+      );
+    }
     if (status === 'open') {
       return (
         <TouchableOpacity style={styles.primaryBtn} onPress={() => setSheet('accept')} activeOpacity={0.8}>
@@ -373,6 +520,18 @@ export default function ChitietCVScreen() {
         <Text style={styles.jobTitle}>{job.title}</Text>
         <Text style={styles.jobDesc}>{job.desc}</Text>
 
+        {Array.isArray(job.images) && job.images.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            {job.images.map((uri: string, idx: number) => (
+              <Image
+                key={`${uri}-${idx}`}
+                source={{ uri }}
+                style={{ width: 120, height: 120, borderRadius: 10, marginRight: 10, backgroundColor: '#f3f4f6' }}
+              />
+            ))}
+          </ScrollView>
+        )}
+
         {status !== 'done' && (
           <View style={styles.urgentChip}>
             <Text style={styles.urgentText}>{job.urgentText}</Text>
@@ -383,10 +542,26 @@ export default function ChitietCVScreen() {
 
         <View style={styles.row}>
           <Text style={styles.label}>Thù lao công việc</Text>
-          <View>
+          <View style={{ alignItems: 'flex-end' }}>
             <Text style={styles.value}>{formatMoney(pay)} vnd</Text>
             {agreedPay ? <Text style={styles.agreedText}>Đã thoả thuận</Text> : null}
           </View>
+        </View>
+
+        <View style={[styles.row, { marginTop: 8 }]}>
+          <Text style={styles.label}>Phí dịch vụ (10%)</Text>
+          <Text style={{ fontSize: 14, color: '#6b7280', fontWeight: '600' }}>
+            {isOwner ? '+' : '-'}{formatMoney(Math.round(pay * 0.1))} vnd
+          </Text>
+        </View>
+
+        <View style={[styles.row, { marginTop: 8 }]}>
+          <Text style={[styles.label, { fontWeight: '700', color: '#111827' }]}>
+            {isOwner ? 'Tổng tiền chi trả' : 'Tổng tiền nhận được'}
+          </Text>
+          <Text style={[styles.value, { fontSize: 16 }]}>
+            {formatMoney(isOwner ? pay + Math.round(pay * 0.1) : pay - Math.round(pay * 0.1))} vnd
+          </Text>
         </View>
 
         <View style={styles.divider} />
@@ -420,14 +595,27 @@ export default function ChitietCVScreen() {
         </View>
 
         {/* Thẻ tiền thưởng khi hoàn thành */}
-        {status === 'done' && (
+        {status === 'done' && !isOwner && (
           <View style={styles.earnedCard}>
             <Ionicons name="wallet" size={26} color={COLORS.green} />
             <View style={{ marginLeft: 12 }}>
               <Text style={{ color: COLORS.greenText, fontWeight: '700' }}>
-                +{formatMoney(pay)} vnd
+                +{formatMoney(pay - Math.round(pay * 0.1))} vnd
               </Text>
               <Text style={{ color: COLORS.gray, fontSize: 12 }}>Đã cộng vào ví của bạn</Text>
+            </View>
+          </View>
+        )}
+        {status === 'done' && isOwner && (
+          <View style={styles.earnedCard}>
+            <Ionicons name="checkmark-circle" size={26} color={COLORS.green} />
+            <View style={{ marginLeft: 12 }}>
+              <Text style={{ color: COLORS.greenText, fontWeight: '700' }}>
+                Bạn đã giải ngân thù lao thành công
+              </Text>
+              <Text style={{ color: COLORS.gray, fontSize: 12 }}>
+                Tổng chi trả: {formatMoney(pay + Math.round(pay * 0.1))} vnd
+              </Text>
             </View>
           </View>
         )}
@@ -438,13 +626,28 @@ export default function ChitietCVScreen() {
           <Text style={styles.negotiateText}>Bạn cần trao đổi thêm về giá?</Text>
         )}
 
-        <TouchableOpacity
-          style={[styles.secondaryBtn, status === 'done' && { marginTop: 14 }]}
-          onPress={openChat}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.secondaryBtnText}>Chat với người đăng</Text>
-        </TouchableOpacity>
+        {!isOwner && (
+          <TouchableOpacity
+            style={[styles.secondaryBtn, status === 'done' && { marginTop: 14 }]}
+            onPress={() => {
+              if (isDbJob && job.user_id) {
+                router.push({
+                  pathname: '/chat/chatdetail',
+                  params: {
+                    otherId: String(job.user_id),
+                    otherName: String(job.poster || 'Người đăng'),
+                    jobId: String(job.id),
+                  },
+                } as never);
+              } else {
+                openChat();
+              }
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.secondaryBtnText}>Chat với người đăng</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
       {/* Toast thông báo */}

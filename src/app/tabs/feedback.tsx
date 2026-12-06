@@ -59,6 +59,7 @@ const initialPosts: Post[] = [
 ];
 
 export default function FeedbackScreen() {
+  const posts: typeof initialPosts = [];
   const [selectedTab, setSelectedTab] = useState<number>(0);
   const [likedPosts, setLikedPosts] = useState<string[]>([]);
   const [commentingPost, setCommentingPost] = useState<string | null>(null);
@@ -90,7 +91,12 @@ export default function FeedbackScreen() {
         contentContainerStyle={styles.feed}
         showsVerticalScrollIndicator={false}
       >
-        {initialPosts.map((post) => {
+        {posts.length === 0 ? (
+          <View style={{ alignItems: "center", marginTop: 80 }}>
+            <Text style={{ color: "#8e8e93", fontSize: 15 }}>Chưa có feedback nào.</Text>
+          </View>
+        ) : (
+          posts.map((post) => {
           const isLiked = likedPosts.includes(post.id);
           const comments = addedComments[post.id] ?? [];
 
@@ -192,7 +198,8 @@ export default function FeedbackScreen() {
               )}
             </View>
           );
-        })}
+          })
+        )}
       </ScrollView>
     </SafeAreaView>
   );

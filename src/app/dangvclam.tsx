@@ -1,3 +1,4 @@
+import { API_BASE_URL, getCurrentUser } from "@/config/api";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -41,6 +42,7 @@ export default function PostJobScreen({}) {
   const [jobType, setJobType] = useState("");
   const [time, setTime] = useState("");
   const [desc, setDesc] = useState("");
+  const [experience, setExperience] = useState<"Không yêu cầu kinh nghiệm" | "Yêu cầu kinh nghiệm">("Không yêu cầu kinh nghiệm");
   const [images, setImages] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [picker, setPicker] = useState<"type" | "time" | null>(null);
@@ -70,7 +72,7 @@ export default function PostJobScreen({}) {
     setImages((prev) => prev.filter((u) => u !== uri));
   };
 
-  const handlePost = () => {
+  const handlePost = async () => {
     if (title.trim() === "") {
       setError("Vui lòng nhập tiêu đề công việc");
       return;
@@ -79,11 +81,40 @@ export default function PostJobScreen({}) {
       setError("Thù lao phải lớn hơn 0");
       return;
     }
+    const user = getCurrentUser();
+    if (!user?.id) {
+      setError("Vui lòng đăng nhập để đăng việc!");
+      return;
+    }
+
     setError("");
-    // TODO: gọi API đăng việc ở đây
-    Alert.alert("Đăng việc thành công", "", [
-      { text: "OK", onPress: () => router.back() },
-    ]);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/jobs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: user.id,
+          title: title.trim(),
+          location: location.trim(),
+          reward: rewardNumber,
+          job_type: jobType || "Khác",
+          time_option: time || "Ngay bây giờ",
+          description: desc.trim(),
+          experience,
+          images,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.message || "Đăng việc thất bại!");
+        return;
+      }
+      Alert.alert("Đăng việc thành công", "", [
+        { text: "OK", onPress: () => router.back() },
+      ]);
+    } catch (err) {
+      setError("Không kết nối được tới server!");
+    }
   };
 
   return (
@@ -182,6 +213,37 @@ export default function PostJobScreen({}) {
             multiline
             textAlignVertical="top"
           />
+
+          {/* Chọn yêu cầu kinh nghiệm */}
+          <Text style={{ fontSize: 14, fontWeight: "600", color: "#111", marginTop: 14, marginBottom: 8 }}>
+            Yêu cầu kinh nghiệm
+          </Text>
+          <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
+            {(["Không yêu cầu kinh nghiệm", "Yêu cầu kinh nghiệm"] as const).map((opt) => {
+              const active = experience === opt;
+              return (
+                <TouchableOpacity
+                  key={opt}
+                  onPress={() => setExperience(opt)}
+                  activeOpacity={0.8}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 10,
+                    paddingHorizontal: 10,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: active ? "#000000" : "#d1d5db",
+                    backgroundColor: active ? "#000000" : "#ffffff",
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: active ? "#ffffff" : "#374151" }}>
+                    {opt}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           {/* Thêm hình ảnh */}
           <TouchableOpacity

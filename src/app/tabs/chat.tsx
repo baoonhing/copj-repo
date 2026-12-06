@@ -1,6 +1,7 @@
+import { API_BASE_URL, getCurrentUser } from '@/config/api';
 import { Entypo, Ionicons, MaterialIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -80,7 +81,34 @@ const CHAT_DATA: ChatItem[] = [
 
 export default function ChatListScreen() {
   const [search, setSearch] = useState('');
-  const [chats, setChats] = useState(CHAT_DATA); // Quản lý dữ liệu bằng state
+  const [chats, setChats] = useState<ChatItem[]>([]); // Tải danh sách chat thật từ SQL Server
+
+  useFocusEffect(
+    useCallback(() => {
+      const user = getCurrentUser();
+      if (!user?.id) {
+        setChats([]);
+        return;
+      }
+      fetch(`${API_BASE_URL}/api/messages/conversations/${user.id}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mapped: ChatItem[] = rows.map((row: any) => ({
+            id: String(row.other_id),
+            name: row.other_name || 'Người dùng',
+            verified: Boolean(row.other_cccd && String(row.other_cccd).trim() !== ''),
+            time: '',
+            lastMessage: row.last_message || '',
+            online: true,
+            hasUnreadDot: false,
+            avatar: { uri: 'https://ui-avatars.com/api/?name=' + encodeURIComponent(row.other_name || 'U') + '&background=3A3A3A&color=fff' },
+          }));
+          setChats(mapped);
+        })
+        .catch(() => {});
+    }, [])
+  );
 
   const handlePressChat = (id: string) => {
     // Tìm xem người bạn vừa bấm vào là ai trong danh sách
@@ -192,6 +220,11 @@ export default function ChatListScreen() {
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          <View style={{ alignItems: 'center', marginTop: 60 }}>
+            <Text style={{ color: '#8e8e93', fontSize: 15 }}>Chưa có cuộc trò chuyện nào.</Text>
+          </View>
+        }
       />
     </SafeAreaView>
   );

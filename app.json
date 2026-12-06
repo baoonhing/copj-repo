@@ -1,6 +1,14 @@
 {
-  "plugins": [
-    "expo-router",
-    "expo-status-bar"
-  ]
+  "expo": {
+    "name": "Co-work",
+    "slug": "co-work",
+    "scheme": "cowork",
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-image",
+      "expo-splash-screen",
+      "expo-web-browser"
+    ]
+  }
 }

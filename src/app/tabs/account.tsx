@@ -1,5 +1,7 @@
+import { getCurrentUser, setCurrentUser } from "@/config/api";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -57,10 +59,25 @@ const menuGroups = [
 ];
 
 export default function AccountScreen() {
+  const [user, setUser] = useState(getCurrentUser());
+
+  useFocusEffect(
+    useCallback(() => {
+      setUser(getCurrentUser());
+    }, [])
+  );
+
   const confirmLogout = () =>
     Alert.alert("Đăng xuất", "Bạn chắc chắn muốn đăng xuất?", [
       { text: "Hủy", style: "cancel" },
-      { text: "Tiếp tục", style: "destructive", onPress: () => router.dismissTo("/") },
+      {
+        text: "Tiếp tục",
+        style: "destructive",
+        onPress: () => {
+          setCurrentUser(null);
+          router.dismissTo("/");
+        },
+      },
     ]);
 
   return (
@@ -76,14 +93,16 @@ export default function AccountScreen() {
           />
           <View style={styles.profileInfo}>
             <View style={styles.nameRow}>
-              <Text style={styles.name}>Phương Vy</Text>
-              <MaterialIcons name="verified" size={20} color="#1d9bf0" />
+              <Text style={styles.name}>{user?.full_name || "Người dùng"}</Text>
+              {Boolean(user?.cccd && user.cccd.trim() !== "") && (
+                <MaterialIcons name="verified" size={20} color="#1d9bf0" />
+              )}
             </View>
             <View style={styles.ratingRow}>
               <Ionicons name="star" size={14} color="#f59e0b" style={{ marginRight: 4 }} />
-              <Text style={styles.rating}>4.9 (vàng)</Text>
+              <Text style={styles.rating}>0.0 (mới)</Text>
               <Text style={styles.divider}>|</Text>
-              <Text style={styles.ratingMeta}>Điểm tích lũy: 95/100</Text>
+              <Text style={styles.ratingMeta}>Điểm tích lũy: 0/100</Text>
             </View>
           </View>
         </View>

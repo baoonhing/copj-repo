@@ -1,5 +1,6 @@
+import { API_BASE_URL, getCurrentUser } from "@/config/api";
 import { FontAwesome6, Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   Broom,
   CircleArrowRight,
@@ -8,7 +9,7 @@ import {
   PawPrint,
   Siren,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Animated,
   Image,
@@ -163,16 +164,74 @@ export default function SwitchMode() {
       useNativeDriver: true,
     }).start();
   };
-  const displayTask = task.filter((task) => task.category === selectedCategory);
+  const [openJobs, setOpenJobs] = useState<any[]>([]);
+  const mapJobTypeToCategory = (type?: string) => {
+    if (type === "Khẩn cấp") return "Urgency";
+    if (type === "Thú cưng") return "Pet";
+    if (type === "Dọn dẹp") return "Cleaning";
+    if (type === "Chuyển đồ") return "Moving";
+    return "Others";
+  };
+  const displayTask = openJobs.filter((t) => t.category === selectedCategory);
 
   // Chế độ Đăng việc làm
   const [postSearch, setPostSearch] = useState("");
-  const [postedJobs, setPostedJobs] = useState<PostedJob[]>(POSTED_JOBS);
+  const [postedJobs, setPostedJobs] = useState<PostedJob[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      // 1. Tải danh sách việc đang tuyển thật từ SQL Server (cho tab Tìm việc)
+      fetch(`${API_BASE_URL}/api/jobs`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mappedOpen = rows.map((row: any) => ({
+            id: String(row.id),
+            category: mapJobTypeToCategory(row.job_type),
+            tag: `${row.job_type || "Công việc"} - ${row.time_option || "Linh hoạt"}`,
+            price: `${Number(row.reward || 0).toLocaleString("vi-VN")}đ`,
+            title: row.title,
+            desc: row.description || "Không có mô tả thêm.",
+            name: row.poster_name || "Người dùng",
+            verified: Boolean(row.poster_cccd && String(row.poster_cccd).trim() !== ""),
+          }));
+          setOpenJobs(mappedOpen);
+        })
+        .catch(() => {});
+
+      // 2. Tải lịch sử đăng việc của riêng tài khoản đang đăng nhập
+      const user = getCurrentUser();
+      if (!user?.id) {
+        setPostedJobs([]);
+        return;
+      }
+      fetch(`${API_BASE_URL}/api/jobs/user/${user.id}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mapped: PostedJob[] = rows.map((row: any) => ({
+            id: String(row.id),
+            title: row.title,
+            price: `${Number(row.reward).toLocaleString("vi-VN")}đ`,
+            time: row.time_option || "Mới đăng",
+            postedAgo: row.job_type || "Công việc",
+            urgent: row.job_type === "Khẩn cấp",
+            status: row.status === "done" ? "done" : row.status === "accepted" ? "accepted" : "recruiting",
+          }));
+          setPostedJobs(mapped);
+        })
+        .catch(() => {});
+    }, [])
+  );
   const visiblePosted = postedJobs.filter((j) =>
     j.title.toLowerCase().includes(postSearch.trim().toLowerCase()),
   );
-  const handleDeletePosted = (id: string) =>
+  const handleDeletePosted = (id: string) => {
     setPostedJobs((prev) => prev.filter((j) => j.id !== id));
+    if (/^\d+$/.test(id)) {
+      fetch(`${API_BASE_URL}/api/jobs/${id}`, { method: "DELETE" }).catch(() => {});
+    }
+  };
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.switchmodeButton}>
@@ -467,10 +526,14 @@ export default function SwitchMode() {
             </TouchableOpacity>
 
             {/* Lịch sử đăng việc */}
-            <View style={styles.pSectionHead}>
+            <TouchableOpacity
+              style={styles.pSectionHead}
+              activeOpacity={0.7}
+              onPress={() => router.push("/posted-history" as never)}
+            >
               <Text style={styles.pSectionTitle}>Lịch sử đăng việc</Text>
               <CircleArrowRight size={23} style={{ marginLeft: 12 }} />
-            </View>
+            </TouchableOpacity>
 
             {visiblePosted.map((job) => {
               const st = POSTED_STATUS[job.status];

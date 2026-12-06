@@ -1,5 +1,7 @@
+import { API_BASE_URL, getCurrentUser } from '@/config/api';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -29,59 +31,27 @@ const COLORS = {
 const formatMoney = (n: number | string) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 const REVENUE_DATA = {
-  total: 3500000,
-  growth: 12,
-  thisMonth: 1600000,
-  jobsDone: 8,
+  total: 0,
+  growth: 0,
+  thisMonth: 0,
+  jobsDone: 0,
   chart: [
-    { label: 'T4', value: 1200000, height: 62 },
-    { label: 'T5', value: 650000, height: 32 },
-    { label: 'T6', value: 1500000, height: 78 },
-    { label: 'T7', value: 1000000, height: 52 },
-    { label: 'T8', value: 1800000, height: 96 },
+    { label: 'T4', value: 0, height: 4 },
+    { label: 'T5', value: 0, height: 4 },
+    { label: 'T6', value: 0, height: 4 },
+    { label: 'T7', value: 0, height: 4 },
+    { label: 'T8', value: 0, height: 4 },
   ],
-  transactions: [
-    {
-      id: 1,
-      type: 'Urgency',
-      icon: 'alarm-light-outline' as const,
-      color: '#D40000',
-      title: 'Hoàn thành: Urgent',
-      time: 'Hôm qua, 14:20',
-      amount: 30000,
-      code: 'GD260901',
-    },
-    {
-      id: 2,
-      type: 'Pet',
-      icon: 'paw' as const,
-      color: '#111',
-      title: 'Hoàn thành: Pet',
-      time: 'Hôm qua, 16:30',
-      amount: 40000,
-      code: 'GD260902',
-    },
-    {
-      id: 3,
-      type: 'Cleaning',
-      icon: 'broom' as const,
-      color: '#111',
-      title: 'Hoàn thành: Cleaning',
-      time: '20/08/2026',
-      amount: 50000,
-      code: 'GD260820',
-    },
-    {
-      id: 4,
-      type: 'Moving',
-      icon: 'package-variant-closed' as const,
-      color: '#111',
-      title: 'Hoàn thành: Moving',
-      time: '18/08/2026',
-      amount: 25000,
-      code: 'GD260818',
-    },
-  ],
+  transactions: [] as {
+    id: number;
+    type: string;
+    icon: any;
+    color: string;
+    title: string;
+    time: string;
+    amount: number;
+    code: string;
+  }[],
 };
 
 const TX_FILTERS = ['Tất cả', 'Urgency', 'Pet', 'Cleaning', 'Moving'];
@@ -112,7 +82,49 @@ function Sheet({
 }
 
 export default function MoneyScreen() {
-  const data = REVENUE_DATA;
+  const [data, setData] = useState(REVENUE_DATA);
+
+  useFocusEffect(
+    useCallback(() => {
+      const user = getCurrentUser();
+      if (!user?.id) {
+        setData(REVENUE_DATA);
+        return;
+      }
+      fetch(`${API_BASE_URL}/api/jobs/worker/${user.id}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const doneJobs = rows.filter((r: any) => r.status === 'done');
+          const total = doneJobs.reduce((sum: number, r: any) => {
+            const reward = Number(r.reward || 0);
+            return sum + (reward - Math.round(reward * 0.1));
+          }, 0);
+          const transactions = doneJobs.map((r: any) => {
+            const reward = Number(r.reward || 0);
+            const net = reward - Math.round(reward * 0.1);
+            return {
+              id: r.id,
+              type: r.job_type || 'Khác',
+              icon: 'check-circle-outline' as const,
+              color: '#2E9E00',
+              title: `Hoàn thành: ${r.title}`,
+              time: r.time_option || 'Hôm nay',
+              amount: net,
+              code: `GD${r.id}`,
+            };
+          });
+          setData({
+            ...REVENUE_DATA,
+            total,
+            thisMonth: total,
+            jobsDone: doneJobs.length,
+            transactions,
+          });
+        })
+        .catch(() => {});
+    }, [])
+  );
   const [selectedBar, setSelectedBar] = useState<number | null>(null);
   const [hidden, setHidden] = useState(false);
   const [filter, setFilter] = useState('Tất cả');

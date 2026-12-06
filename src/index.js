@@ -1,4 +1,5 @@
 require("dotenv").config();
+require("./config/db");
 const express = require("express");
 const cors = require("cors");
 const app = express();
@@ -14,6 +15,8 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/user", require("./routes/user.routes"));
+app.use("/api/jobs", require("./routes/job.routes"));
+app.use("/api/messages", require("./routes/message.routes"));
 
 // Error Handling Middleware
 app.use((err, req, res, next) => {

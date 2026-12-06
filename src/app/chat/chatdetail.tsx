@@ -1,3 +1,4 @@
+import { API_BASE_URL, getCurrentUser } from '@/config/api';
 import { Entypo, Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -31,11 +32,7 @@ const CONVERSATIONS: Record<
       { id: '1', text: 'Hello bạn', isMe: true },
       { id: '2', text: 'Hello', isMe: false },
       { id: '3', text: 'Bạn nhận hàng mã đơn 3107 giúp mình nhé', isMe: false },
-      {
-        id: '4',
-        text: 'Mình đang đứng trước cổng rồi, 2 phút nữa mình gửi ảnh kiện hàng cho bạn nhé',
-        isMe: true,
-      },
+
     ],
   },
   '2': {
@@ -88,22 +85,87 @@ const CONVERSATIONS: Record<
 };
 
 export default function ChatDetailScreen() {
-  const { id } = useLocalSearchParams();
-  const currentChat = CONVERSATIONS[(id as string) || '1'] || CONVERSATIONS['1'];
-  const user = currentChat.user;
+  const { id, otherId, otherName, jobId } = useLocalSearchParams<{
+    id?: string;
+    otherId?: string;
+    otherName?: string;
+    jobId?: string;
+  }>();
+  const targetId = otherId || id || '1';
+  const myUser = getCurrentUser();
+  const isDbChat = Boolean(myUser?.id && /^\d+$/.test(String(targetId)));
+
+  const currentChat = CONVERSATIONS[String(targetId)] || CONVERSATIONS['1'];
+  const user = isDbChat
+    ? {
+        name: String(otherName || 'Người dùng'),
+        verified: false,
+        avatar: { uri: 'https://ui-avatars.com/api/?name=' + encodeURIComponent(String(otherName || 'U')) + '&background=3A3A3A&color=fff' },
+      }
+    : currentChat.user;
 
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState(currentChat.messages);
+  const [messages, setMessages] = useState<{ id: string; text?: string; isMe: boolean; image?: any }[]>(
+    isDbChat ? [] : currentChat.messages
+  );
 
   useEffect(() => {
-    setMessages(currentChat.messages);
-  }, [id]);
+    if (!isDbChat || !myUser?.id) {
+      setMessages(currentChat.messages);
+      return;
+    }
 
-  const handleSend = () => {
-    if (message.trim().length === 0) return;
+    const loadThread = () => {
+      fetch(`${API_BASE_URL}/api/messages/thread/${myUser.id}/${targetId}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mapped = rows.map((r: any) => ({
+            id: String(r.id),
+            text: r.content,
+            isMe: Number(r.sender_id) === Number(myUser.id),
+          }));
+          setMessages(mapped);
+        })
+        .catch(() => {});
+    };
+
+    loadThread();
+    const timer = setInterval(loadThread, 3000);
+    return () => clearInterval(timer);
+  }, [targetId, isDbChat, myUser?.id]);
+
+  const handleSend = async () => {
+    const clean = message.trim();
+    if (clean.length === 0) return;
+
+    if (isDbChat && myUser?.id) {
+      setMessage('');
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sender_id: myUser.id,
+            receiver_id: Number(targetId),
+            job_id: jobId ? Number(jobId) : null,
+            content: clean,
+          }),
+        });
+        if (res.ok) {
+          const saved = await res.json();
+          setMessages((prev) => [
+            ...prev,
+            { id: String(saved.id), text: saved.content, isMe: true },
+          ]);
+        }
+      } catch {}
+      return;
+    }
+
     const newMessage = {
       id: Date.now().toString(),
-      text: message.trim(),
+      text: clean,
       isMe: true, // Tin nhắn do mình gửi
     };
     setMessages((prev) => [...prev, newMessage]);
