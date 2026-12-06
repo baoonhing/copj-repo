@@ -1,14 +1,13 @@
 import CustomNavBar from "@/components/CustomNavBar";
-import { Tabs } from "expo-router";
+import { Tabs } from "expo-router/js-tabs";
 import { StatusBar } from "expo-status-bar";
-import { useColorScheme } from "react-native";
-export default function _layout() {
-  const colorScheme = useColorScheme();
+
+export default function TabsLayout() {
   return (
     <>
       <StatusBar style="dark" />
       <Tabs
-        tabBar={(props: any) => <CustomNavBar {...props} />}
+        tabBar={(props) => <CustomNavBar {...props} />}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: "#fff" },

@@ -1,7 +1,15 @@
+import { useAppStore } from "@/store/appStore";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
+const RANK_COLORS: Record<string, { text: string; bg: string }> = {
+  "đồng": { text: "#B87333", bg: "#FDF3E7" },
+  "bạc": { text: "#64748B", bg: "#F1F5F9" },
+  "vàng": { text: "#eab308", bg: "#FEFCE8" },
+  "kim cương": { text: "#0891B2", bg: "#ECFEFF" },
+};
 
 const menuGroups = [
   {
@@ -57,11 +65,27 @@ const menuGroups = [
 ];
 
 export default function AccountScreen() {
-  const confirmLogout = () =>
+  const { account, logout } = useAppStore();
+  const rankPalette = RANK_COLORS[account.rank] ?? RANK_COLORS["đồng"];
+
+  const confirmLogout = () => {
+    if (Platform.OS === "web") {
+      logout();
+      router.replace("/");
+      return;
+    }
     Alert.alert("Đăng xuất", "Bạn chắc chắn muốn đăng xuất?", [
       { text: "Hủy", style: "cancel" },
-      { text: "Tiếp tục", style: "destructive", onPress: () => router.dismissTo("/") },
+      {
+        text: "Tiếp tục",
+        style: "destructive",
+        onPress: () => {
+          logout();
+          router.dismissTo("/");
+        },
+      },
     ]);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
@@ -69,21 +93,28 @@ export default function AccountScreen() {
         {/* Header Thông tin cá nhân */}
         <View style={styles.profile}>
           <Image
-            source={{
-              uri: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&h=200&fit=crop&crop=faces",
-            }}
+            source={{ uri: account.avatar }}
             style={styles.avatar}
           />
           <View style={styles.profileInfo}>
             <View style={styles.nameRow}>
-              <Text style={styles.name}>Phương Vy</Text>
-              <MaterialIcons name="verified" size={20} color="#1d9bf0" />
+              <Text style={styles.name}>{account.name}</Text>
+              {account.verified && (
+                <MaterialIcons name="verified" size={20} color="#1d9bf0" />
+              )}
+              <View style={[styles.rankBadge, { backgroundColor: rankPalette.bg }]}>
+                <Text style={[styles.rankBadgeText, { color: rankPalette.text }]}>
+                  Hạng {account.rank}
+                </Text>
+              </View>
             </View>
             <View style={styles.ratingRow}>
               <Ionicons name="star" size={14} color="#f59e0b" style={{ marginRight: 4 }} />
-              <Text style={styles.rating}>4.9 (vàng)</Text>
+              <Text style={[styles.rating, { color: rankPalette.text }]}>
+                {account.rating} ({account.rank})
+              </Text>
               <Text style={styles.divider}>|</Text>
-              <Text style={styles.ratingMeta}>Điểm tích lũy: 95/100</Text>
+              <Text style={styles.ratingMeta}>Điểm tích lũy: {account.points}/100</Text>
             </View>
           </View>
         </View>
@@ -147,8 +178,19 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: 6,
     marginBottom: 6,
+  },
+  rankBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  rankBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "capitalize",
   },
   name: {
     fontSize: 22,

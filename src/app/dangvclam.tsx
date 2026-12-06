@@ -1,6 +1,7 @@
+import { type ImageUploadInput, useAppStore } from "@/store/appStore";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
   Alert,
@@ -32,18 +33,26 @@ const SERVICE_FEE_RATE = 0.05;
 const formatMoney = (n: number) =>
   String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
-export default function PostJobScreen({}) {
-  const [title, setTitle] = useState("");
+export default function PostJobScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { postedJobs, addJob, updatePostedJob } = useAppStore();
+  const editingJob = id ? postedJobs.find((j) => j.id === id) : undefined;
+
+  const [title, setTitle] = useState(editingJob?.title ?? "");
   const [location, setLocation] = useState(
-    "Kí túc xá khu A\nĐHQG TP Hồ Chí Minh",
+    editingJob?.location ?? "Kí túc xá khu A\nĐHQG TP Hồ Chí Minh",
   );
-  const [reward, setReward] = useState("30000");
-  const [jobType, setJobType] = useState("");
-  const [time, setTime] = useState("");
-  const [desc, setDesc] = useState("");
-  const [images, setImages] = useState<string[]>([]);
+  const [reward, setReward] = useState(
+    editingJob?.rewardNumber ? String(editingJob.rewardNumber) : "30000",
+  );
+  const [jobType, setJobType] = useState(editingJob?.jobTypeLabel ?? "");
+  const [time, setTime] = useState(editingJob?.timeLabel ?? "");
+  const [desc, setDesc] = useState(editingJob?.desc ?? "");
+  const [images, setImages] = useState<string[]>(editingJob?.images ?? []);
+  const [imagePayloads, setImagePayloads] = useState<ImageUploadInput[]>([]);
   const [error, setError] = useState("");
   const [picker, setPicker] = useState<"type" | "time" | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const rewardNumber = Number(reward) || 0;
   const fee = Math.round(rewardNumber * SERVICE_FEE_RATE);
@@ -58,19 +67,27 @@ export default function PostJobScreen({}) {
       mediaTypes: ["images"],
       allowsMultipleSelection: true,
       selectionLimit: MAX_IMAGES - images.length,
-      quality: 0.8,
+      quality: 0.6,
+      base64: true,
     });
     if (!result.canceled) {
-      const uris = result.assets.map((a) => a.uri);
-      setImages((prev) => [...prev, ...uris].slice(0, MAX_IMAGES));
+      const assets = result.assets.map((a) => ({
+        uri: a.uri,
+        base64: a.base64 ?? null,
+        mimeType: a.mimeType ?? "image/jpeg",
+      }));
+      setImages((prev) => [...prev, ...assets.map((a) => a.uri)].slice(0, MAX_IMAGES));
+      setImagePayloads((prev) => [...prev, ...assets]);
     }
   };
 
   const handleRemoveImage = (uri: string) => {
     setImages((prev) => prev.filter((u) => u !== uri));
+    setImagePayloads((prev) => prev.filter((p) => p.uri !== uri));
   };
 
-  const handlePost = () => {
+  const handlePost = async () => {
+    if (submitting) return;
     if (title.trim() === "") {
       setError("Vui lòng nhập tiêu đề công việc");
       return;
@@ -80,10 +97,36 @@ export default function PostJobScreen({}) {
       return;
     }
     setError("");
-    // TODO: gọi API đăng việc ở đây
-    Alert.alert("Đăng việc thành công", "", [
-      { text: "OK", onPress: () => router.back() },
-    ]);
+    setSubmitting(true);
+    const payload = {
+      title,
+      location,
+      rewardNumber,
+      jobType: jobType || "Khác",
+      time,
+      desc,
+      images,
+      imagePayloads,
+    };
+    try {
+      if (editingJob) {
+        await updatePostedJob(editingJob.id, payload);
+      } else {
+        await addJob(payload);
+      }
+      const successMsg = editingJob
+        ? "Cập nhật công việc thành công"
+        : "Đăng việc thành công";
+      if (Platform.OS === "web") {
+        router.back();
+      } else {
+        Alert.alert(successMsg, "", [{ text: "OK", onPress: () => router.back() }]);
+      }
+    } catch (err) {
+      setError((err as Error).message || "Không thể đăng công việc lên máy chủ");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -238,11 +281,12 @@ export default function PostJobScreen({}) {
         </View>
         <SafeAreaView edges={["bottom"]} style={styles.postWrap}>
           <TouchableOpacity
-            style={styles.button}
+            style={[styles.button, submitting && { opacity: 0.6 }]}
             activeOpacity={0.8}
+            disabled={submitting}
             onPress={handlePost}
           >
-            <Text style={styles.buttonText}>Đăng</Text>
+            <Text style={styles.buttonText}>{submitting ? "Đang gửi..." : "Đăng"}</Text>
           </TouchableOpacity>
         </SafeAreaView>
       </KeyboardAvoidingView>

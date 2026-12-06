@@ -1,17 +1,21 @@
+import { useAppStore } from "@/store/appStore";
 import { FontAwesome6, Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import {
   Broom,
   CircleArrowRight,
   CircleEllipsis,
+  LayoutGrid,
   Package,
   PawPrint,
   Siren,
 } from "lucide-react-native";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
+  Alert,
   Animated,
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,55 +24,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-const task = [
-  {
-    id: "1",
-    category: "Urgency",
-    tag: "Khẩn cấp - trước 15g00",
-    price: "30.000đ",
-    title: "Nhận hàng Shopee cổng sau KTX khu B",
-    desc: "Cần một bạn lấy giúp mình đơn hàng shopee 3017 mang lên trước phòng 409 tòa D4.",
-    user: "Phương Vy",
-    rating: "4.9 (vàng)",
-    distance: "250m",
-  },
-  {
-    id: "2",
-    category: "Pet",
-    tag: "16g00 - 22/12/2026",
-    time: "20m ago",
-    price: "150.000đ",
-    title: "Dắt cún đi dạo tại công viên KTX",
-    desc: "Bé Poodle nhà mình cần đi dạo tầm 30-45 phút quanh Làng Đại học.",
-    user: "Minh Anh",
-    rating: "5.0",
-    distance: "500 m",
-  },
-  {
-    id: "3",
-    category: "Moving",
-    tag: "8h00 - 15/11/2026",
-    time: "33m ago",
-    price: "75.000đ/h",
-    title: "Phụ chuyển phòng trọ",
-    desc: "Vì đồ đạc trong phòng nhiều, mình cần 1 bạn hỗ trợ dọn phòng trọ.",
-    user: "Nguyễn Thùy",
-    rating: "5.0 (kim cương)",
-    distance: "1 km",
-  },
-  {
-    id: "4",
-    category: "Cleaning",
-    tag: "12g00 - 17/11/2026",
-    time: "39m ago",
-    price: "120.000đ/h",
-    title: "Phụ tìm người dọn vệ sinh căn hộ",
-    desc: "Tìm 1 bạn hỗ trợ dọn vệ sinh nhà ở, yêu cầu kỹ tính, gọn gàng và sạch sẽ.",
-    user: "Bảo Nhi",
-    rating: "5.0 (kim cương)",
-    distance: "3 km",
-  },
-];
 
 // ===== Chế độ "Đăng việc làm" =====
 // Đổi đường dẫn nếu file nằm chỗ khác trong app/
@@ -77,47 +32,13 @@ const POST_ROUTES = {
   jobDetail: "/ChitietCV", // ChitietCV.tsx - chi tiết công việc
 };
 
-type PostedStatus = "recruiting" | "accepted" | "done";
-
-type PostedJob = {
-  id: string;
-  title: string;
-  price: string;
-  time: string;
-  postedAgo: string;
-  urgent?: boolean;
-  status: PostedStatus;
-  taskerAvatar?: any;
-};
-
-const POSTED_JOBS: PostedJob[] = [
-  {
-    id: "p1",
-    title: "Nhận hàng Shopee ở cổng sau KTX khu B",
-    price: "30.000đ",
-    time: "KHẨN CẤP - trước 15h00",
-    postedAgo: "12m ago",
-    urgent: true,
-    status: "recruiting",
-  },
-  {
-    id: "p2",
-    title: "Nhận giúp tài liệu photo và giao cho mình",
-    price: "27.000đ",
-    time: "14h00 - 17/09/2026",
-    postedAgo: "12h ago",
-    status: "accepted",
-    taskerAvatar: require("@/assets/images/Vy.png"),
-  },
-  {
-    id: "p3",
-    title: "Hỗ trợ chuyển phòng tòa D4 KTX khu B",
-    price: "80.000đ",
-    time: "9h00 - 29/08/2026",
-    postedAgo: "1 day ago",
-    status: "done",
-    taskerAvatar: require("@/assets/images/Trâm.png"),
-  },
+const CATEGORIES = [
+  { key: "All", label: "All", Icon: LayoutGrid, size: 28 },
+  { key: "Urgency", label: "Urgency", Icon: Siren, size: 30 },
+  { key: "Pet", label: "Pet", Icon: PawPrint, size: 28 },
+  { key: "Cleaning", label: "Cleaning", Icon: Broom, size: 28 },
+  { key: "Moving", label: "Moving", Icon: Package, size: 28 },
+  { key: "More", label: "More", Icon: CircleEllipsis, size: 28 },
 ];
 
 const POSTED_STATUS = {
@@ -126,36 +47,15 @@ const POSTED_STATUS = {
   done: { label: "Hoàn thành", bg: "#C9F7B8", color: "#1C5A10" },
 };
 
-const TRUSTED_TASKERS = [
-  {
-    id: "t1",
-    name: "Bảo Nhi",
-    rating: "5.0",
-    rank: "kim cương",
-    avatar: require("@/assets/images/Nhi.png") as any,
-    months: "3m",
-    diamond: true,
-    online: false,
-  },
-  {
-    id: "t2",
-    name: "Anh Minh",
-    rating: "4.8",
-    rank: "Bạc",
-    avatar:
-      "https://theselfishmeme.co.uk/wp-content/uploads/2025/11/anh-avatar-zalo-mac-dinh-cute-2.webp" as any,
-    months: "",
-    diamond: false,
-    online: true,
-  },
-];
-
 const toSource = (img: any) => (typeof img === "string" ? { uri: img } : img);
 
 export default function SwitchMode() {
+  const { tasks, postedJobs, topTaskers, deletePostedJob, refreshJobs } = useAppStore();
+  const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState(0);
-  const slideX = useRef(new Animated.Value(0)).current;
-  const [selectedCategory, setCategory] = useState<string>("Urgency");
+  const [switchWidth, setSwitchWidth] = useState(340);
+  const [slideX] = useState(() => new Animated.Value(0));
+  const [selectedCategory, setCategory] = useState<string>("All");
   const handlePress = (index: number) => {
     setSelected(index);
     Animated.spring(slideX, {
@@ -163,28 +63,47 @@ export default function SwitchMode() {
       useNativeDriver: true,
     }).start();
   };
-  const displayTask = task.filter((task) => task.category === selectedCategory);
+  const displayTask =
+    selectedCategory === "All"
+      ? tasks
+      : tasks.filter((item) => item.category === selectedCategory);
 
   // Chế độ Đăng việc làm
   const [postSearch, setPostSearch] = useState("");
-  const [postedJobs, setPostedJobs] = useState<PostedJob[]>(POSTED_JOBS);
   const visiblePosted = postedJobs.filter((j) =>
     j.title.toLowerCase().includes(postSearch.trim().toLowerCase()),
   );
-  const handleDeletePosted = (id: string) =>
-    setPostedJobs((prev) => prev.filter((j) => j.id !== id));
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshJobs();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const handleDeletePosted = async (id: string) => {
+    try {
+      await deletePostedJob(id);
+    } catch (err) {
+      Alert.alert("Lỗi", (err as Error).message || "Không thể xoá công việc");
+    }
+  };
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.switchmodeButton}>
+      <View
+        style={styles.switchmodeButton}
+        onLayout={(e) => setSwitchWidth(e.nativeEvent.layout.width)}
+      >
         <Animated.View
           style={[
             styles.slider,
             {
+              width: switchWidth / 2,
               transform: [
                 {
                   translateX: slideX.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0, 170],
+                    outputRange: [0, switchWidth / 2],
                   }),
                 },
               ],
@@ -290,7 +209,11 @@ export default function SwitchMode() {
               </View>
             </View>
           </ScrollView>
-          <ScrollView>
+          <ScrollView
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+            }
+          >
             <View
               style={{
                 width: "99%",
@@ -306,50 +229,27 @@ export default function SwitchMode() {
               />
             </View>
             <View style={styles.categoriesRow}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setCategory("Urgency")}
-                style={styles.categoryItem}
-              >
-                <Siren color="black" size={32} />
-                <Text style={styles.categoryText}>Urgency</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Pet")}
-              >
-                <PawPrint color="black" size={30} />
-                <Text style={styles.categoryText}>Pet</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Cleaning")}
-              >
-                <Broom color="black" size={30} />
-                <Text style={styles.categoryText}>Cleaning</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Moving")}
-              >
-                <Package color="black" size={30} />
-                <Text style={styles.categoryText}>Moving</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("More")}
-              >
-                <CircleEllipsis color="black" size={30} />
-                <Text style={styles.categoryText}>More</Text>
-              </TouchableOpacity>
+              {CATEGORIES.map(({ key, label, Icon, size }) => {
+                const isActive = selectedCategory === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    activeOpacity={0.8}
+                    onPress={() => setCategory(key)}
+                    style={styles.categoryItem}
+                  >
+                    <Icon color={isActive ? "#E04848" : "black"} size={size} />
+                    <Text
+                      style={[
+                        styles.categoryText,
+                        isActive && styles.activeCategoryText,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
             <View style={styles.KhamPha}>
               <Text
@@ -438,6 +338,9 @@ export default function SwitchMode() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: 100 }}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+            }
           >
             {/* Banner quảng cáo */}
             <View
@@ -519,7 +422,9 @@ export default function SwitchMode() {
                         />
                       )}
                       <Text style={{ fontSize: 13, color: st.color }}>
-                        {st.label}
+                        {job.status === "accepted" && job.workerName
+                          ? `${st.label}: ${job.workerName}`
+                          : st.label}
                       </Text>
                     </View>
                     {job.status === "done" && job.taskerAvatar && (
@@ -563,36 +468,49 @@ export default function SwitchMode() {
               <CircleArrowRight size={23} style={{ marginLeft: 12 }} />
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {TRUSTED_TASKERS.map((t) => {
-                const color = t.diamond ? "#14A7C4" : "#666";
-                return (
-                  <View
-                    key={t.id}
-                    style={[
-                      styles.pTasker,
-                      { backgroundColor: t.diamond ? "#E6F7F9" : "#E6E6E6" },
-                    ]}
-                  >
-                    <View style={{ width: 56, height: 56 }}>
-                      <Image source={toSource(t.avatar)} style={styles.pAvatar} />
-                      {!!t.months && (
-                        <View style={styles.pMonths}>
-                          <Text style={{ fontSize: 11, color: "#2D6A3A" }}>
-                            {t.months}
-                          </Text>
-                        </View>
-                      )}
-                      {t.online && <View style={styles.pOnline} />}
+              {topTaskers.length > 0 ? (
+                topTaskers.map((t) => {
+                  const color = t.diamond ? "#14A7C4" : "#666";
+                  return (
+                    <View
+                      key={t.id}
+                      style={[
+                        styles.pTasker,
+                        { backgroundColor: t.diamond ? "#E6F7F9" : "#E6E6E6" },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.pAvatar,
+                          {
+                            backgroundColor: t.diamond ? "#14A7C4" : "#3A3A3A",
+                            alignItems: "center",
+                            justifyContent: "center",
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: "#fff", fontWeight: "700", fontSize: 18 }}>
+                          {t.name
+                            .split(" ")
+                            .map((w) => w[0])
+                            .join("")
+                            .slice(0, 2)
+                            .toUpperCase()}
+                        </Text>
+                        {t.online && <View style={styles.pOnline} />}
+                      </View>
+                      <View style={{ marginLeft: 12 }}>
+                        <Text style={styles.footerUser}>{t.name}</Text>
+                        <Text style={{ fontSize: 12, marginTop: 4, color }}>
+                          ★ {t.rating} ({t.rank})
+                        </Text>
+                      </View>
                     </View>
-                    <View style={{ marginLeft: 12 }}>
-                      <Text style={styles.footerUser}>{t.name}</Text>
-                      <Text style={{ fontSize: 12, marginTop: 4, color }}>
-                        ★ {t.rating} ({t.rank})
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
+                  );
+                })
+              ) : (
+                <Text style={styles.emptyText}>Chưa có tasker nào trên hệ thống.</Text>
+              )}
             </ScrollView>
           </ScrollView>
         </>
@@ -644,13 +562,12 @@ const styles = StyleSheet.create({
   },
   slider: {
     position: "absolute",
-    width: 192,
     height: 45,
     backgroundColor: "#2C2C2C",
     borderRadius: 50,
   },
   tab: {
-    width: 170,
+    flex: 1,
     height: 45,
     alignItems: "center",
     justifyContent: "center",
@@ -668,11 +585,10 @@ const styles = StyleSheet.create({
     fontFamily: "Hind Kochi",
     color: "white",
     textAlign: "center",
-    marginLeft: "auto",
   },
   findtaskButton: {
     backgroundColor: "#E6E6E6",
-    width: 320,
+    flex: 1,
     height: 40,
     borderRadius: 8,
     flexDirection: "row",
@@ -810,7 +726,7 @@ const styles = StyleSheet.create({
   // ----- Chế độ Đăng việc làm -----
   pSearch: {
     backgroundColor: "#E6E6E6",
-    width: 320,
+    flex: 1,
     height: 40,
     borderRadius: 8,
     flexDirection: "row",

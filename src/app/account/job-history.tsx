@@ -1,34 +1,73 @@
 import { AccountPage } from "@/components/account/AccountPage";
+import { useAppStore } from "@/store/appStore";
+import { router } from "expo-router";
 import { BriefcaseBusiness, CheckCircle2, Clock3, XCircle } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const jobs = [
-  { title: "Nhận hàng Shopee cổng sau KTX khu B", type: "Urgency", date: "12/10/2026", price: "30.000đ", status: "Hoàn thành" },
-  { title: "Dắt cún đi dạo tại công viên KTX", type: "Pet", date: "08/10/2026", price: "20.000đ", status: "Hoàn thành" },
-  { title: "Phụ chuyển phòng trọ", type: "Moving", date: "02/10/2026", price: "75.000đ", status: "Đã hủy" },
-  { title: "Hỗ trợ dọn vệ sinh căn hộ", type: "Cleaning", date: "Hôm nay", price: "120.000đ", status: "Đang thực hiện" },
-];
 const filters = ["Tất cả", "Đang làm", "Hoàn thành", "Đã hủy"];
+const formatMoney = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
 export default function JobHistoryScreen() {
+  const { myAcceptedJobs } = useAppStore();
   const [filter, setFilter] = useState("Tất cả");
-  const shown = jobs.filter((job) => filter === "Tất cả" || (filter === "Đang làm" ? job.status === "Đang thực hiện" : job.status === filter));
+
+  const jobs = myAcceptedJobs.map((j) => ({
+    id: String(j.id),
+    title: j.title,
+    type: j.job_type || "Khác",
+    date: j.created_at ? new Date(j.created_at).toLocaleDateString("vi-VN") : "Hôm nay",
+    price: `${formatMoney(j.reward)}đ`,
+    status: j.status === "done" ? "Hoàn thành" : "Đang thực hiện",
+  }));
+
+  const shown = jobs.filter(
+    (job) =>
+      filter === "Tất cả" ||
+      (filter === "Đang làm" ? job.status === "Đang thực hiện" : job.status === filter),
+  );
+
   return (
     <AccountPage title="Lịch sử công việc" subtitle="Theo dõi những công việc bạn đã nhận và thu nhập tương ứng.">
       <View style={styles.filters}>
-        {filters.map((item) => <Pressable key={item} onPress={() => setFilter(item)} style={[styles.filter, filter === item && styles.selected]}><Text style={[styles.filterText, filter === item && styles.selectedText]}>{item}</Text></Pressable>)}
+        {filters.map((item) => (
+          <Pressable
+            key={item}
+            onPress={() => setFilter(item)}
+            style={[styles.filter, filter === item && styles.selected]}
+          >
+            <Text style={[styles.filterText, filter === item && styles.selectedText]}>{item}</Text>
+          </Pressable>
+        ))}
       </View>
       {shown.map((job) => {
         const done = job.status === "Hoàn thành";
         const canceled = job.status === "Đã hủy";
         const Icon = done ? CheckCircle2 : canceled ? XCircle : Clock3;
         return (
-          <View key={job.title} style={styles.card}>
-            <View style={styles.cardTop}><View style={styles.icon}><BriefcaseBusiness size={18} color="#e96d70" /></View><Text style={styles.category}>{job.type}</Text><View style={styles.status}><Icon size={14} color={done ? "#3caa72" : canceled ? "#999" : "#e4a330"} /><Text style={[styles.statusText, { color: done ? "#329964" : canceled ? "#888" : "#be8521" }]}>{job.status}</Text></View></View>
+          <Pressable
+            key={job.id}
+            style={styles.card}
+            onPress={() => router.push({ pathname: "/ChitietCV", params: { id: job.id } })}
+          >
+            <View style={styles.cardTop}>
+              <View style={styles.icon}>
+                <BriefcaseBusiness size={18} color="#e96d70" />
+              </View>
+              <Text style={styles.category}>{job.type}</Text>
+              <View style={styles.status}>
+                <Icon size={14} color={done ? "#3caa72" : canceled ? "#999" : "#e4a330"} />
+                <Text style={[styles.statusText, { color: done ? "#329964" : canceled ? "#888" : "#be8521" }]}>
+                  {job.status}
+                </Text>
+              </View>
+            </View>
             <Text style={styles.title}>{job.title}</Text>
-            <View style={styles.bottom}><Text style={styles.date}>{job.date}</Text><Text style={styles.price}>{job.price}</Text></View>
-          </View>
+            <View style={styles.bottom}>
+              <Text style={styles.date}>{job.date}</Text>
+              <Text style={styles.price}>{job.price}</Text>
+            </View>
+          </Pressable>
         );
       })}
       {shown.length === 0 ? <Text style={styles.empty}>Chưa có công việc ở trạng thái này.</Text> : null}

@@ -40,11 +40,7 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "9611507d-eb6a-4c83-bede-b8eef14f1fda"
-      }
-    },
-    "owner": "baoonhi_ng"
+      "router": {}
+    }
   }
 }

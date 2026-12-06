@@ -1,9 +1,11 @@
+import { useAppStore } from '@/store/appStore';
 import { Entypo, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   FlatList,
   Image,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -11,93 +13,65 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-export interface ChatItem {
-  id: string;
-  name: string;
-  verified: boolean;
-  time: string;
-  lastMessage: string;
-  online: boolean;
-  hasUnreadDot: boolean;
-  avatar: any;
-  attachment?: any;
-  disableChat?: boolean;
+
+const DEFAULT_AVATAR =
+  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&h=200&fit=crop&crop=faces';
+
+function formatShortTime(iso?: string): string {
+  if (!iso) return '';
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return '';
+  const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  return `${Math.floor(hrs / 24)}d`;
 }
 
-const CHAT_DATA: ChatItem[] = [
-  {
-    id: '1',
-    name: 'Phương Vy',
-    verified: true,
-    time: '3m',
-    lastMessage: 'Bạn nhận hàng mã đơn 48...',
-    online: true,
-    hasUnreadDot: true,
-    avatar: require('@/assets/images/Vy.png'),
-  },
-  {
-    id: '2',
-    name: 'Anh Minh',
-    verified: false,
-    time: '5m',
-    lastMessage: 'Đã gửi một ảnh',
-    online: true,
-    hasUnreadDot: false,
-    avatar: 'https://theselfishmeme.co.uk/wp-content/uploads/2025/11/anh-avatar-zalo-mac-dinh-cute-2.webp',
-    attachment: require('@/assets/images/cún.jpg'),
-  },
-  {
-    id: '3',
-    name: 'Bảo Nhi',
-    verified: false,
-    time: '2d',
-    lastMessage: 'Mình nhận được tiền rồi nhé...',
-    online: false,
-    hasUnreadDot: false,
-    avatar: require('@/assets/images/Nhi.png'),
-  },
-  {
-    id: '4',
-    name: 'Trâm Lê',
-    verified: false,
-    time: '3d',
-    lastMessage: 'Cảm ơn bạn nhé',
-    online: false,
-    hasUnreadDot: false,
-    avatar: require('@/assets/images/Trâm.png'),
-  },
-  {
-    id: '5',
-    name: 'Nguyễn Thùy',
-    verified: false,
-    time: '4d',
-    lastMessage: 'Cảm ơn bạn nha',
-    online: false,
-    hasUnreadDot: false,
-    avatar: require('@/assets/images/thùy.png'),
-  },
-];
-
 export default function ChatListScreen() {
+  const { conversations, refreshConversations } = useAppStore();
   const [search, setSearch] = useState('');
-  const [chats, setChats] = useState(CHAT_DATA); // Quản lý dữ liệu bằng state
+  const [readIds, setReadIds] = useState<Record<string, boolean>>({});
+  const [refreshing, setRefreshing] = useState(false);
+
+  const chats = conversations.map((c) => ({
+    id: c.id,
+    peerId: c.peerId,
+    jobId: c.jobId,
+    name: c.name,
+    verified: c.verified,
+    time: formatShortTime(c.createdAt),
+    lastMessage: c.fromMe ? `Bạn: ${c.lastMessage}` : c.lastMessage,
+    online: true,
+    hasUnreadDot: !c.fromMe && !readIds[c.id],
+    avatar: DEFAULT_AVATAR,
+    attachment: undefined,
+    disableChat: false,
+  }));
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshConversations();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handlePressChat = (id: string) => {
-    // Tìm xem người bạn vừa bấm vào là ai trong danh sách
-    const selectedPerson = chats.find(chat => chat.id === id);
-    
-    // Nếu người này bị đánh dấu disableChat = true, thì dừng lại (return) không làm gì cả
-    if (selectedPerson && selectedPerson.disableChat) {
-      return; 
-    }
-    // 1. Cập nhật state để đánh dấu tin nhắn là "đã đọc"
-    setChats(prevChats => 
-      prevChats.map(chat => 
-        chat.id === id ? { ...chat, hasUnreadDot: false } : chat
-      )
-    );
-    // 2. Chuyển trang
-    router.push({ pathname: "/chat/chatdetail", params: { id } } as any);
+    const selectedPerson = chats.find((chat) => chat.id === id);
+    if (!selectedPerson || selectedPerson.disableChat) return;
+
+    setReadIds((prev) => ({ ...prev, [id]: true }));
+    router.push({
+      pathname: '/chat/chatdetail',
+      params: {
+        id: String(selectedPerson.peerId),
+        name: selectedPerson.name,
+        ...(selectedPerson.jobId ? { jobId: String(selectedPerson.jobId) } : {}),
+      },
+    } as any);
   };
 
   const renderItem = ({ item }: { item: any }) => (
@@ -187,11 +161,19 @@ export default function ChatListScreen() {
       </View>
 
       <FlatList
-        data={filteredChats} // Sử dụng danh sách đã được lọc
+        data={filteredChats}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+        ListEmptyComponent={
+          <Text style={{ textAlign: 'center', color: '#8e8e93', marginTop: 40 }}>
+            Chưa có cuộc trò chuyện nào. Hãy nhận việc hoặc nhắn tin với người đăng!
+          </Text>
+        }
       />
     </SafeAreaView>
   );

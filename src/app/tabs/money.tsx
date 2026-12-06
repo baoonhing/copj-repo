@@ -1,3 +1,4 @@
+import { useAppStore } from '@/store/appStore';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useRef, useState } from 'react';
 import {
@@ -28,63 +29,18 @@ const COLORS = {
 
 const formatMoney = (n: number | string) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
-const REVENUE_DATA = {
-  total: 3500000,
-  growth: 12,
-  thisMonth: 1600000,
-  jobsDone: 8,
-  chart: [
-    { label: 'T4', value: 1200000, height: 62 },
-    { label: 'T5', value: 650000, height: 32 },
-    { label: 'T6', value: 1500000, height: 78 },
-    { label: 'T7', value: 1000000, height: 52 },
-    { label: 'T8', value: 1800000, height: 96 },
-  ],
-  transactions: [
-    {
-      id: 1,
-      type: 'Urgency',
-      icon: 'alarm-light-outline' as const,
-      color: '#D40000',
-      title: 'Hoàn thành: Urgent',
-      time: 'Hôm qua, 14:20',
-      amount: 30000,
-      code: 'GD260901',
-    },
-    {
-      id: 2,
-      type: 'Pet',
-      icon: 'paw' as const,
-      color: '#111',
-      title: 'Hoàn thành: Pet',
-      time: 'Hôm qua, 16:30',
-      amount: 40000,
-      code: 'GD260902',
-    },
-    {
-      id: 3,
-      type: 'Cleaning',
-      icon: 'broom' as const,
-      color: '#111',
-      title: 'Hoàn thành: Cleaning',
-      time: '20/08/2026',
-      amount: 50000,
-      code: 'GD260820',
-    },
-    {
-      id: 4,
-      type: 'Moving',
-      icon: 'package-variant-closed' as const,
-      color: '#111',
-      title: 'Hoàn thành: Moving',
-      time: '18/08/2026',
-      amount: 25000,
-      code: 'GD260818',
-    },
-  ],
+const TX_META: Record<
+  string,
+  { icon: React.ComponentProps<typeof MaterialCommunityIcons>['name']; color: string }
+> = {
+  Urgency: { icon: 'alarm-light-outline', color: '#D40000' },
+  Pet: { icon: 'paw', color: '#111' },
+  Cleaning: { icon: 'broom', color: '#111' },
+  Moving: { icon: 'package-variant-closed', color: '#111' },
+  More: { icon: 'briefcase-check-outline', color: '#111' },
 };
 
-const TX_FILTERS = ['Tất cả', 'Urgency', 'Pet', 'Cleaning', 'Moving'];
+const TX_FILTERS = ['Tất cả', 'Urgency', 'Pet', 'Cleaning', 'Moving', 'More'];
 
 function Sheet({
   visible,
@@ -112,7 +68,8 @@ function Sheet({
 }
 
 export default function MoneyScreen() {
-  const data = REVENUE_DATA;
+  const { revenue, refreshRevenue } = useAppStore();
+  const data = revenue;
   const [selectedBar, setSelectedBar] = useState<number | null>(null);
   const [hidden, setHidden] = useState(false);
   const [filter, setFilter] = useState('Tất cả');
@@ -135,12 +92,14 @@ export default function MoneyScreen() {
   let txs = data.transactions.filter((t) => filter === 'Tất cả' || t.type === filter);
   if (sort === 'amount') txs = [...txs].sort((a, b) => b.amount - a.amount);
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => {
-      setRefreshing(false);
+    try {
+      await refreshRevenue();
       showToast('Đã cập nhật doanh thu');
-    }, 900);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const toggleHidden = () => {
@@ -276,26 +235,29 @@ export default function MoneyScreen() {
         </ScrollView>
 
         {txs.length === 0 && <Text style={styles.emptyTx}>Không có giao dịch nào.</Text>}
-        {txs.map((t, idx) => (
-          <TouchableOpacity
-            key={t.id}
-            activeOpacity={0.7}
-            onPress={() => setDetailTx(t)}
-            style={[styles.txRow, idx < txs.length - 1 && styles.txBorder]}
-          >
-            <View style={styles.txIconBox}>
-              <MaterialCommunityIcons name={t.icon} size={34} color={t.color} />
-              <Text style={[styles.txIconLabel, t.type === 'Urgency' && { color: '#D40000' }]}>
-                {t.type}
-              </Text>
-            </View>
-            <View style={{ flex: 1, marginLeft: 14 }}>
-              <Text style={styles.txTitle}>{t.title}</Text>
-              <Text style={styles.txTime}>{t.time}</Text>
-            </View>
-            <Text style={styles.txAmount}>{hidden ? '•••••' : `+${formatMoney(t.amount)} đ`}</Text>
-          </TouchableOpacity>
-        ))}
+        {txs.map((t, idx) => {
+          const txMeta = TX_META[t.type] ?? TX_META.More;
+          return (
+            <TouchableOpacity
+              key={t.id}
+              activeOpacity={0.7}
+              onPress={() => setDetailTx({ ...t, ...txMeta })}
+              style={[styles.txRow, idx < txs.length - 1 && styles.txBorder]}
+            >
+              <View style={styles.txIconBox}>
+                <MaterialCommunityIcons name={txMeta.icon} size={34} color={txMeta.color} />
+                <Text style={[styles.txIconLabel, t.type === 'Urgency' && { color: '#D40000' }]}>
+                  {t.type}
+                </Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 14 }}>
+                <Text style={styles.txTitle}>{t.title}</Text>
+                <Text style={styles.txTime}>{t.time}</Text>
+              </View>
+              <Text style={styles.txAmount}>{hidden ? '•••••' : `+${formatMoney(t.amount)} đ`}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </ScrollView>
 
       {/* Toast thông báo */}
