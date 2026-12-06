@@ -1,8 +1,10 @@
+import { useAppStore } from '@/store/appStore';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -29,69 +31,6 @@ const COLORS = {
 };
 
 const formatMoney = (n: number | string) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-
-const JOBS_DATA: Record<string, any> = {
-  '1': {
-    id: '1',
-    poster: 'Phương Vy',
-    rating: '4.9',
-    ratingLabel: 'vàng',
-    postedAgo: 'Đã đăng tải 5 phút trước',
-    title: 'Nhận hàng Shopee ở cổng sau KTX khu B',
-    desc: 'Cần một bạn lấy giúp mình đơn hàng shopee 3107 mang lên trước phòng 409 tòa D4 giúp mình',
-    urgentText: 'KHẨN CẤP - trước 15h00',
-    pay: 30000,
-    time: '14h45 - 15h',
-    date: 'Hôm nay',
-    location: 'KTX khu B ĐHQG TP Hồ Chí Minh',
-    tags: ['Nhận hàng', 'Không yêu cầu kinh nghiệm'],
-  },
-  '2': {
-    id: '2',
-    poster: 'Minh Anh',
-    rating: '5.0',
-    ratingLabel: 'vàng',
-    postedAgo: 'Đã đăng tải 20 phút trước',
-    title: 'Dắt cún đi dạo tại công viên KTX',
-    desc: 'Bé Poodle nhà mình cần đi dạo tầm 30-45 phút quanh Làng Đại học.',
-    urgentText: 'Hẹn trước - 16g00',
-    pay: 150000,
-    time: '16h00 - 17h',
-    date: '22/12/2026',
-    location: 'Công viên KTX khu B ĐHQG TP Hồ Chí Minh',
-    tags: ['Thú cưng', 'Yêu động vật'],
-  },
-  '3': {
-    id: '3',
-    poster: 'Nguyễn Thùy',
-    rating: '5.0',
-    ratingLabel: 'kim cương',
-    postedAgo: 'Đã đăng tải 33 phút trước',
-    title: 'Phụ chuyển phòng trọ',
-    desc: 'Vì đồ đạc trong phòng nhiều, mình cần 1 bạn hỗ trợ dọn phòng trọ.',
-    urgentText: 'Hẹn trước - 8h00',
-    pay: 75000,
-    time: '8h00 - 11h',
-    date: '15/11/2026',
-    location: 'KTX khu A ĐHQG TP Hồ Chí Minh',
-    tags: ['Chuyển đồ', 'Cần sức khỏe'],
-  },
-  '4': {
-    id: '4',
-    poster: 'Bảo Nhi',
-    rating: '5.0',
-    ratingLabel: 'kim cương',
-    postedAgo: 'Đã đăng tải 39 phút trước',
-    title: 'Phụ tìm người dọn vệ sinh căn hộ',
-    desc: 'Tìm 1 bạn hỗ trợ dọn vệ sinh nhà ở, yêu cầu kỹ tính, gọn gàng và sạch sẽ.',
-    urgentText: 'Hẹn trước - 12g00',
-    pay: 120000,
-    time: '12h00 - 15h',
-    date: '17/11/2026',
-    location: 'Chung cư Làng Đại học, TP Thủ Đức',
-    tags: ['Dọn dẹp', 'Gọn gàng'],
-  },
-};
 
 const STATUS_META = {
   open: { text: 'Đang chờ người nhận', bg: '#EEF4FF', color: '#3B7DDD' },
@@ -161,10 +100,17 @@ function Sheet({
 
 export default function ChitietCVScreen() {
   const params = useLocalSearchParams();
-  const jobId = (params.id as string) || '1';
-  const job = JOBS_DATA[jobId] || JOBS_DATA['1'];
+  const {
+    currentUserId,
+    jobDetails,
+    transitionJobStatus,
+    fetchChatThread,
+    sendChatMessage,
+    messageTick,
+  } = useAppStore();
+  const jobId = (params.id as string) || '';
+  const job = jobDetails[jobId];
 
-  const [status, setStatus] = useState<'open' | 'accepted' | 'doing' | 'done'>('open');
   const [saved, setSaved] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'accept' | 'cancel' | 'finish' | 'chat' | 'rate' | null>(null);
@@ -173,14 +119,47 @@ export default function ChitietCVScreen() {
   const [rating, setRating] = useState(5);
   const [rated, setRated] = useState(false);
   const [toast, setToast] = useState('');
-  const [messages, setMessages] = useState([
-    { id: 'm0', from: 'them', text: 'Chào bạn, bạn cần hỏi gì về công việc này không?' },
-  ]);
+  const [busy, setBusy] = useState(false);
+  const [messages, setMessages] = useState<{ id: string; from: 'me' | 'them'; text: string }[]>([]);
   const [draft, setDraft] = useState('');
   const toastTimer = useRef<any>(null);
-  const chatScroll = useRef<ScrollView>(null);
+  const chatScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  const pay = agreedPay || job.pay;
+  const status: 'open' | 'accepted' | 'doing' | 'done' =
+    !job || job.status === 'pending' ? 'open' : job.status;
+  const isPoster = Boolean(job && currentUserId && job.userId === currentUserId);
+  const isWorker = Boolean(job && currentUserId && job.workerId === currentUserId);
+  const chatPeerId = job ? (isPoster ? job.workerId : job.userId) : null;
+  const chatPeerName = job ? (isPoster ? job.workerName || 'Người nhận việc' : job.poster) : '';
+
+  const loadChat = useCallback(async () => {
+    if (!job || !chatPeerId || !currentUserId) {
+      setMessages([]);
+      return;
+    }
+    try {
+      const res = await fetchChatThread(chatPeerId, Number(job.id));
+      setMessages(
+        res.messages.map((m) => ({
+          id: String(m.id),
+          from: m.sender_id === currentUserId ? 'me' : 'them',
+          text: m.content,
+        })),
+      );
+    } catch {
+      // ignore chat load error
+    }
+  }, [job, chatPeerId, currentUserId, fetchChatThread]);
+
+  useEffect(() => {
+    if (sheet !== 'chat') return;
+    const timer = setTimeout(() => {
+      void loadChat();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [sheet, messageTick, loadChat]);
+
+  const pay = agreedPay || job?.pay || 0;
   const meta = STATUS_META[status];
 
   const showToast = (text: string) => {
@@ -198,10 +177,18 @@ export default function ChitietCVScreen() {
     showToast(saved ? 'Đã bỏ lưu công việc' : 'Đã lưu công việc');
   };
 
-  const confirmAccept = () => {
-    setSheet(null);
-    setStatus('accepted');
-    showToast('Đã nhận việc. Hãy có mặt đúng giờ nhé!');
+  const confirmAccept = async () => {
+    if (!job || busy) return;
+    setBusy(true);
+    try {
+      await transitionJobStatus(job.id, 'accept');
+      setSheet(null);
+      showToast('Đã nhận việc. Hãy có mặt đúng giờ nhé!');
+    } catch (err) {
+      Alert.alert('Không thể nhận việc', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const openCancel = () => {
@@ -209,24 +196,48 @@ export default function ChitietCVScreen() {
     setSheet('cancel');
   };
 
-  const confirmCancel = () => {
+  const confirmCancel = async () => {
+    if (!job || busy) return;
     if (!cancelReason) {
       Alert.alert('Chọn lý do', 'Vui lòng chọn lý do huỷ nhận việc.');
       return;
     }
-    setSheet(null);
-    setStatus('open');
-    showToast('Đã huỷ nhận việc');
+    setBusy(true);
+    try {
+      await transitionJobStatus(job.id, 'cancel');
+      setSheet(null);
+      showToast('Đã huỷ nhận việc');
+    } catch (err) {
+      Alert.alert('Lỗi', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const startJob = () => {
-    setStatus('doing');
-    showToast('Bắt đầu thực hiện công việc');
+  const startJob = async () => {
+    if (!job || busy) return;
+    setBusy(true);
+    try {
+      await transitionJobStatus(job.id, 'start');
+      showToast('Bắt đầu thực hiện công việc');
+    } catch (err) {
+      Alert.alert('Lỗi', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const confirmFinish = () => {
-    setStatus('done');
-    setSheet('rate');
+  const confirmFinish = async () => {
+    if (!job || busy) return;
+    setBusy(true);
+    try {
+      await transitionJobStatus(job.id, 'complete');
+      setSheet('rate');
+    } catch (err) {
+      Alert.alert('Lỗi', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitRating = () => {
@@ -236,38 +247,48 @@ export default function ChitietCVScreen() {
   };
 
   const openChat = () => {
+    if (!chatPeerId) {
+      showToast('Chưa có người nhận việc để nhắn tin');
+      return;
+    }
     setSheet('chat');
   };
 
-  const sendMessage = (text: string, offer?: number) => {
+  const sendMessage = async (text: string, offer?: number) => {
     const t = (text || '').trim();
-    if (!t) return;
-    setMessages((m) => [...m, { id: 'me' + Date.now(), from: 'me', text: t }]);
+    if (!t || !job || !chatPeerId) return;
     setDraft('');
-    setTimeout(() => {
+    try {
+      await sendChatMessage({
+        receiverId: chatPeerId,
+        jobId: Number(job.id),
+        content: t,
+      });
       if (offer) {
+        await transitionJobStatus(job.id, 'negotiate', { reward: offer });
         setAgreedPay(offer);
-        setMessages((m) => [
-          ...m,
-          {
-            id: 'th' + Date.now(),
-            from: 'them',
-            text: `Ok bạn, mình đồng ý mức ${formatMoney(offer)} vnd nhé!`,
-          },
-        ]);
-        showToast(`Thù lao mới: ${formatMoney(offer)} vnd`);
-      } else {
-        setMessages((m) => [
-          ...m,
-          { id: 'th' + Date.now(), from: 'them', text: 'Mình đã nhận được tin nhắn, bạn đợi chút nhé!' },
-        ]);
+        showToast(`Đã cập nhật thù lao đề xuất: ${formatMoney(offer)} vnd`);
       }
-    }, 900);
-    setTimeout(() => chatScroll.current?.scrollToEnd({ animated: true }), 100);
+      await loadChat();
+      setTimeout(() => chatScroll.current?.scrollToEnd({ animated: true }), 100);
+    } catch (err) {
+      Alert.alert('Lỗi gửi tin nhắn', (err as Error).message);
+    }
   };
 
   const renderActions = () => {
+    if (!job) return null;
     if (status === 'open') {
+      if (isPoster) {
+        return (
+          <View style={[styles.primaryBtn, styles.primaryBtnDone]}>
+            <Ionicons name="time-outline" size={22} color="#666" />
+            <Text style={[styles.primaryBtnText, { color: '#666', marginLeft: 8 }]}>
+              Bài đăng của bạn · Đang chờ người nhận
+            </Text>
+          </View>
+        );
+      }
       return (
         <TouchableOpacity style={styles.primaryBtn} onPress={() => setSheet('accept')} activeOpacity={0.8}>
           <Text style={styles.primaryBtnText}>Nhận thực hiện công việc</Text>
@@ -275,24 +296,50 @@ export default function ChitietCVScreen() {
       );
     }
     if (status === 'accepted') {
+      if (isWorker) {
+        return (
+          <View>
+            <TouchableOpacity style={styles.primaryBtn} onPress={startJob} activeOpacity={0.8}>
+              <Ionicons name="play-circle" size={22} color={COLORS.greenText} />
+              <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>Bắt đầu thực hiện</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.dangerBtn} onPress={openCancel} activeOpacity={0.8}>
+              <Text style={styles.dangerBtnText}>Huỷ nhận việc</Text>
+            </TouchableOpacity>
+          </View>
+        );
+      }
+      if (isPoster) {
+        return (
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => setSheet('finish')} activeOpacity={0.8}>
+            <Ionicons name="checkmark-done-circle" size={22} color={COLORS.greenText} />
+            <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>
+              Xác nhận hoàn thành ({job.workerName || 'Tasker'})
+            </Text>
+          </TouchableOpacity>
+        );
+      }
       return (
-        <View>
-          <TouchableOpacity style={styles.primaryBtn} onPress={startJob} activeOpacity={0.8}>
-            <Ionicons name="play-circle" size={22} color={COLORS.greenText} />
-            <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>Bắt đầu thực hiện</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.dangerBtn} onPress={openCancel} activeOpacity={0.8}>
-            <Text style={styles.dangerBtnText}>Huỷ nhận việc</Text>
-          </TouchableOpacity>
+        <View style={[styles.primaryBtn, styles.primaryBtnDone]}>
+          <Text style={[styles.primaryBtnText, { color: '#666' }]}>
+            Đã có người nhận ({job.workerName || 'Tasker'})
+          </Text>
         </View>
       );
     }
     if (status === 'doing') {
+      if (isWorker || isPoster) {
+        return (
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => setSheet('finish')} activeOpacity={0.8}>
+            <Ionicons name="checkmark-done-circle" size={22} color={COLORS.greenText} />
+            <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>Hoàn thành công việc</Text>
+          </TouchableOpacity>
+        );
+      }
       return (
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => setSheet('finish')} activeOpacity={0.8}>
-          <Ionicons name="checkmark-done-circle" size={22} color={COLORS.greenText} />
-          <Text style={[styles.primaryBtnText, { marginLeft: 8 }]}>Hoàn thành công việc</Text>
-        </TouchableOpacity>
+        <View style={[styles.primaryBtn, styles.primaryBtnDone]}>
+          <Text style={[styles.primaryBtnText, { color: '#666' }]}>Công việc đang được thực hiện</Text>
+        </View>
       );
     }
     return (
@@ -303,7 +350,7 @@ export default function ChitietCVScreen() {
             Công việc đã hoàn thành
           </Text>
         </View>
-        {!rated && (
+        {!rated && isWorker && (
           <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => setSheet('rate')}>
             <Text style={styles.secondaryBtnText}>Đánh giá người đăng</Text>
           </TouchableOpacity>
@@ -311,6 +358,25 @@ export default function ChitietCVScreen() {
       </View>
     );
   };
+
+  if (!job) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={handleBack} style={styles.headerBtn}>
+            <Ionicons name="chevron-back" size={26} color="#222" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Chi tiết công việc</Text>
+          <View style={styles.headerBtn} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+          <Text style={{ color: COLORS.gray, fontSize: 15 }}>
+            Công việc này không còn tồn tại hoặc đã bị xoá.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   const stepIndex = status === 'accepted' ? 0 : status === 'doing' ? 1 : status === 'done' ? 2 : -1;
 
@@ -419,6 +485,21 @@ export default function ChitietCVScreen() {
           ))}
         </View>
 
+        {job.images.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Hình ảnh đính kèm</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+              {job.images.map((uri) => (
+                <Image
+                  key={uri}
+                  source={{ uri }}
+                  style={{ width: 120, height: 120, borderRadius: 10, marginRight: 10, backgroundColor: '#f3f4f6' }}
+                />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
         {/* Thẻ tiền thưởng khi hoàn thành */}
         {status === 'done' && (
           <View style={styles.earnedCard}>
@@ -427,24 +508,30 @@ export default function ChitietCVScreen() {
               <Text style={{ color: COLORS.greenText, fontWeight: '700' }}>
                 +{formatMoney(pay)} vnd
               </Text>
-              <Text style={{ color: COLORS.gray, fontSize: 12 }}>Đã cộng vào ví của bạn</Text>
+              <Text style={{ color: COLORS.gray, fontSize: 12 }}>
+                {isWorker ? 'Đã cộng vào ví của bạn' : 'Công việc đã hoàn tất'}
+              </Text>
             </View>
           </View>
         )}
 
         {renderActions()}
 
-        {status !== 'done' && (
+        {status !== 'done' && !isPoster && (
           <Text style={styles.negotiateText}>Bạn cần trao đổi thêm về giá?</Text>
         )}
 
-        <TouchableOpacity
-          style={[styles.secondaryBtn, status === 'done' && { marginTop: 14 }]}
-          onPress={openChat}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.secondaryBtnText}>Chat với người đăng</Text>
-        </TouchableOpacity>
+        {(!isPoster || job.workerId) && (
+          <TouchableOpacity
+            style={[styles.secondaryBtn, status === 'done' && { marginTop: 14 }]}
+            onPress={openChat}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.secondaryBtnText}>
+              {isPoster ? `Chat với ${chatPeerName}` : 'Chat với người đăng'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
       {/* Toast thông báo */}
@@ -543,12 +630,12 @@ export default function ChitietCVScreen() {
         </View>
       </Sheet>
 
-      {/* Sheet: chat với người đăng */}
+      {/* Sheet: chat với người đăng / người nhận */}
       <Sheet visible={sheet === 'chat'} onClose={() => setSheet(null)}>
         <View style={styles.chatHead}>
-          <Avatar name={job.poster} size={34} />
+          <Avatar name={chatPeerName || job.poster} size={34} />
           <Text style={[styles.sheetTitle, { marginLeft: 10, marginBottom: 0, flex: 1 }]}>
-            {job.poster}
+            {chatPeerName}
           </Text>
           <TouchableOpacity onPress={() => setSheet(null)}>
             <Ionicons name="close" size={26} color="#444" />
@@ -560,14 +647,25 @@ export default function ChitietCVScreen() {
           style={styles.chatList}
           onContentSizeChange={() => chatScroll.current?.scrollToEnd({ animated: true })}
         >
-          {messages.map((m) => (
-            <View
-              key={m.id}
-              style={[styles.bubble, m.from === 'me' ? styles.bubbleMe : styles.bubbleThem]}
-            >
-              <Text style={{ color: '#222' }}>{m.text}</Text>
-            </View>
-          ))}
+          {messages.length === 0 ? (
+            <Text style={{ color: COLORS.gray, textAlign: 'center', marginTop: 20 }}>
+              Chưa có tin nhắn nào. Hãy bắt đầu trao đổi!
+            </Text>
+          ) : (
+            messages.map((m) => (
+              <View
+                key={m.id}
+                style={[styles.bubble, m.from === 'me' ? styles.bubbleMe : styles.bubbleThem]}
+              >
+                {m.from === 'them' && (
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#555', marginBottom: 2 }}>
+                    {chatPeerName}
+                  </Text>
+                )}
+                <Text style={{ color: '#222' }}>{m.text}</Text>
+              </View>
+            ))
+          )}
         </ScrollView>
 
         {/* Đề xuất giá nhanh */}

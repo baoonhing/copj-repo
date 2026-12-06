@@ -1,8 +1,16 @@
 const express = require("express");
-const { helloWorld } = require("../controllers/user.controller");
-const { helloMiddleware } = require("../middlewares/hello.middleware");
+const {
+  authUser,
+  getTopTaskers,
+  getUserById,
+  updateUser,
+} = require("../controllers/user.controller");
+
 const router = express.Router();
 
-router.get("/", helloMiddleware, helloWorld);
+router.post("/auth", authUser);
+router.get("/top-taskers", getTopTaskers);
+router.get("/:id", getUserById);
+router.put("/:id", updateUser);
 
 module.exports = router;

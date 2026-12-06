@@ -1,7 +1,10 @@
+import { useAppStore } from '@/store/appStore';
 import { Entypo, Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -14,100 +17,76 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-const CONVERSATIONS: Record<
-  string,
-  {
-    user: { name: string; verified: boolean; avatar: any };
-    messages: { id: string; text?: string; isMe: boolean; image?: any }[];
-  }
-> = {
-  '1': {
-    user: {
-      name: 'Phương Vy',
-      verified: true,
-      avatar: require('@/assets/images/Vy.png'),
-    },
-    messages: [
-      { id: '1', text: 'Hello bạn', isMe: true },
-      { id: '2', text: 'Hello', isMe: false },
-      { id: '3', text: 'Bạn nhận hàng mã đơn 3107 giúp mình nhé', isMe: false },
-      {
-        id: '4',
-        text: 'Mình đang đứng trước cổng rồi, 2 phút nữa mình gửi ảnh kiện hàng cho bạn nhé',
-        isMe: true,
-      },
-    ],
-  },
-  '2': {
-    user: {
-      name: 'Anh Minh',
-      verified: false,
-      avatar: 'https://theselfishmeme.co.uk/wp-content/uploads/2025/11/anh-avatar-zalo-mac-dinh-cute-2.webp',
-    },
-    messages: [
-      { id: '1', text: 'Chào bạn, chiều nay bạn có rảnh dắt cún đi dạo không?', isMe: false },
-      { id: '2', text: 'Chào bạn, mình có nhận nhé. Bé cún nhà bạn thuộc giống gì ạ?', isMe: true },
-      { id: '3', text: 'Bé là Corgi nha, ngoan lắm. Mình gửi ảnh cho bạn xem nè!', isMe: false},
-      { id: '4', isMe: false, image: require('@/assets/images/cún.jpg') },
-    ],
-  },
-  '3': {
-    user: {
-      name: 'Bảo Nhi',
-      verified: false,
-      avatar: require('@/assets/images/Nhi.png'),
-    },
-    messages: [
-      { id: '1', text: 'Mình vừa chuyển khoản tiền công việc hôm nay rồi nhé.', isMe: true },
-      { id: '2', text: 'Mình nhận được tiền rồi nhé. Cảm ơn bạn rất nhiều!', isMe: false },
-    ],
-  },
-  '4': {
-    user: {
-      name: 'Trâm Lê',
-      verified: false,
-      avatar: require('@/assets/images/Trâm.png'),
-    },
-    messages: [
-      { id: '1', text: 'Bạn đã giao xong hàng tới địa chỉ yêu cầu chưa?', isMe: false },
-      { id: '2', text: 'Mình vừa giao xong và khách đã ký nhận rồi ạ.', isMe: true },
-      { id: '3', text: 'Cảm ơn bạn nhé', isMe: false },
-    ],
-  },
-  '5': {
-    user: {
-      name: 'Nguyễn Thùy',
-      verified: false,
-      avatar: require('@/assets/images/thùy.png'),
-    },
-    messages: [
-      { id: '1', text: 'Hôm nay dọn dẹp nhà cửa như vậy đã đạt yêu cầu chưa bạn?', isMe: true },
-      { id: '2', text: 'Cảm ơn bạn nha, nhà cửa rất sạch sẽ và gọn gàng!', isMe: false },
-    ],
-  },
-};
+const DEFAULT_AVATAR =
+  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&h=200&fit=crop&crop=faces';
 
 export default function ChatDetailScreen() {
-  const { id } = useLocalSearchParams();
-  const currentChat = CONVERSATIONS[(id as string) || '1'] || CONVERSATIONS['1'];
-  const user = currentChat.user;
+  const { id, name, jobId } = useLocalSearchParams<{
+    id?: string;
+    name?: string;
+    jobId?: string;
+  }>();
+  const { currentUserId, fetchChatThread, sendChatMessage, messageTick } = useAppStore();
+  const peerId = Number(id || 0);
+  const parsedJobId = jobId ? Number(jobId) : null;
 
+  const [peerInfo, setPeerInfo] = useState<{ name: string; verified: boolean }>({
+    name: name && name.trim() ? name.trim() : 'Người dùng',
+    verified: false,
+  });
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState(currentChat.messages);
+  const [messages, setMessages] = useState<
+    { id: string; text?: string; isMe: boolean; image?: any }[]
+  >([]);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const loadThread = useCallback(async () => {
+    if (!peerId || !currentUserId) return;
+    try {
+      const res = await fetchChatThread(peerId, parsedJobId);
+      if (res.peer) {
+        setPeerInfo({ name: res.peer.name, verified: res.peer.verified });
+      }
+      setMessages(
+        res.messages.map((m) => ({
+          id: String(m.id),
+          text: m.content,
+          isMe: m.sender_id === currentUserId,
+        })),
+      );
+    } catch {
+      // ignore load errors
+    }
+  }, [peerId, parsedJobId, currentUserId, fetchChatThread]);
 
   useEffect(() => {
-    setMessages(currentChat.messages);
-  }, [id]);
+    const timer = setTimeout(() => {
+      void loadThread();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadThread, messageTick]);
 
-  const handleSend = () => {
-    if (message.trim().length === 0) return;
-    const newMessage = {
-      id: Date.now().toString(),
-      text: message.trim(),
-      isMe: true, // Tin nhắn do mình gửi
-    };
-    setMessages((prev) => [...prev, newMessage]);
+  const user = {
+    name: peerInfo.name,
+    verified: peerInfo.verified,
+    avatar: DEFAULT_AVATAR,
+  };
+
+  const handleSend = async () => {
+    const trimmed = message.trim();
+    if (!trimmed || !peerId) return;
     setMessage('');
+    try {
+      await sendChatMessage({
+        receiverId: peerId,
+        jobId: parsedJobId,
+        content: trimmed,
+      });
+      await loadThread();
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    } catch (err) {
+      Alert.alert('Lỗi', (err as Error).message || 'Không thể gửi tin nhắn');
+    }
   };
 
   return (
@@ -153,7 +132,11 @@ export default function ChatDetailScreen() {
         style={styles.keyboardAvoid} 
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={styles.chatContainer}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.chatContainer}
+          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+        >
           {/* Thông báo điều khoản */}
           <View style={styles.noticeBox}>
             <MaterialIcons name="security" size={16} color="black" style={styles.noticeIcon} />
@@ -161,6 +144,10 @@ export default function ChatDetailScreen() {
               Co-work ghi nhận thỏa thuận tại khung chat này để bảo vệ quyền lợi nếu xảy ra tranh chấp
             </Text>
           </View>
+
+          <Text style={styles.recipientBanner}>
+            Cuộc trò chuyện với <Text style={styles.recipientBannerName}>{user.name}</Text>
+          </Text>
 
           {/* Hiển thị danh sách tin nhắn tự động */}
           {messages.map((msg, index) => {
@@ -180,28 +167,34 @@ export default function ChatDetailScreen() {
                 </View>
               );
             } else {
-              // Kiểm tra xem tin nhắn tiếp theo có phải của người này không, nếu phải thì ẩn avatar đi cho gọn
+              // Kiểm tra xem tin nhắn đầu/cuối của khối để hiện tên và avatar
+              const isFirstInBlock = index === 0 || messages[index - 1].isMe;
               const isLastInBlock = index === messages.length - 1 || messages[index + 1].isMe;
               return (
-                <View key={msg.id} style={styles.messageRowLeft}>
-                  {isLastInBlock ? (
-                    <Image 
-                      source={typeof user.avatar === 'string' ? { uri: user.avatar } : user.avatar} 
-                      style={styles.messageAvatar} 
-                    />
-                  ) : (
-                    <View style={styles.messageAvatarPlaceholder} />
+                <View key={msg.id}>
+                  {isFirstInBlock && (
+                    <Text style={styles.senderName}>{user.name}</Text>
                   )}
-                  {msg.image ? (
-                    <Image
-                      source={typeof msg.image === 'string' ? { uri: msg.image } : msg.image}
-                      style={styles.messageImage}
-                    />
-                  ) : (
-                    <View style={styles.bubbleLeft}>
-                      <Text style={styles.textLeft}>{msg.text}</Text>
-                    </View>
-                  )}
+                  <View style={styles.messageRowLeft}>
+                    {isLastInBlock ? (
+                      <Image 
+                        source={typeof user.avatar === 'string' ? { uri: user.avatar } : user.avatar} 
+                        style={styles.messageAvatar} 
+                      />
+                    ) : (
+                      <View style={styles.messageAvatarPlaceholder} />
+                    )}
+                    {msg.image ? (
+                      <Image
+                        source={typeof msg.image === 'string' ? { uri: msg.image } : msg.image}
+                        style={styles.messageImage}
+                      />
+                    ) : (
+                      <View style={styles.bubbleLeft}>
+                        <Text style={styles.textLeft}>{msg.text}</Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
               );
             }
@@ -329,6 +322,23 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     flexShrink: 1,
     textAlign: 'center',
+  },
+  recipientBanner: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#6b7280',
+    marginBottom: 14,
+  },
+  recipientBannerName: {
+    color: '#111827',
+    fontWeight: '700',
+  },
+  senderName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#6b7280',
+    marginLeft: 38,
+    marginBottom: 4,
   },
   messageRowRight: {
     flexDirection: 'row',

@@ -1,3 +1,4 @@
+import { useAppStore } from "@/store/appStore";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
@@ -9,24 +10,45 @@ import {
 } from "react-native";
 import { OtpInput } from "react-native-otp-entry";
 import { SafeAreaView } from "react-native-safe-area-context";
-export default function Login1Screen({}) {
+export default function Login1Screen() {
+  const { createAccount, draftEmail } = useAppStore();
   const [phone, setPhone] = useState("");
-  const [OTP, setOTP] = useState("");
+  const [, setOTP] = useState("");
   const [error, setError] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [cccd, setCccd] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const handleSendOTP = () => {
-    if (phone.length !== 10) {
+    if (phone.trim().length !== 10) {
       setError("Lỗi! Số điện thoại không hợp lệ");
+      setOtpSent(false);
       return;
     }
     setError("");
+    setOtpSent(true);
+  };
+  const completeRegistration = async () => {
+    if (submitting) return;
+    if (!draftEmail.trim() && !phone.trim()) {
+      setError("Vui lòng nhập số điện thoại hoặc email ở bước trước");
+      return;
+    }
+    setError("");
+    setSubmitting(true);
+    try {
+      await createAccount({ phone: phone.trim(), cccd: cccd.trim() });
+      router.replace("/tabs/homepage");
+    } catch (err) {
+      setError((err as Error).message || "Không thể kết nối máy chủ");
+    } finally {
+      setSubmitting(false);
+    }
   };
   const handleCheckOTP = () => {
-    router.push("/tabs/homepage");
+    void completeRegistration();
   };
   const handleNext = () => {
-    console.log("CCCD:", cccd);
-    router.push("/tabs/homepage");
+    void completeRegistration();
   };
   return (
     <SafeAreaView style={styles.container}>
@@ -47,6 +69,9 @@ export default function Login1Screen({}) {
         </TouchableOpacity>
       </View>
       {error !== "" && <Text style={styles.errorText}>{error}</Text>}
+      {otpSent && (
+        <Text style={styles.successText}>Đã gửi mã OTP đến số {phone}</Text>
+      )}
       <Text
         style={{
           fontSize: 15,
@@ -116,6 +141,12 @@ const styles = StyleSheet.create({
   errorText: {
     width: "100%",
     color: "red",
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  successText: {
+    width: "100%",
+    color: "#16a34a",
     fontSize: 12,
     marginBottom: 8,
   },
@@ -191,7 +222,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     height: 48,
-    paddingTop: 16,
     width: 84,
   },
   OtpText: {
@@ -199,7 +229,6 @@ const styles = StyleSheet.create({
     color: "#000000",
     fontFamily: "Inter",
     textAlign: "center",
-    height: "140%",
   },
   textInput: {
     flex: 1,

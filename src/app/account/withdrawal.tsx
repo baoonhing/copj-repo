@@ -1,9 +1,14 @@
 import { AccountCard, AccountPage, PrimaryButton, SectionLabel } from "@/components/account/AccountPage";
+import { useAppStore } from "@/store/appStore";
 import { Building2 } from "lucide-react-native";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+const formatMoney = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
 export default function WithdrawalScreen() {
+  const { revenue } = useAppStore();
+  const balance = revenue.total;
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("Ngân hàng");
   const parsed = Number(amount.replace(/\D/g, ""));
@@ -12,14 +17,28 @@ export default function WithdrawalScreen() {
   ];
   return (
     <AccountPage title="Quản lý rút tiền" subtitle="Rút thu nhập từ công việc về tài khoản bạn đã liên kết.">
-      <View style={styles.balance}><Text style={styles.balanceLabel}>SỐ DƯ CÓ THỂ RÚT</Text><Text style={styles.balanceAmount}>850.000đ</Text><Text style={styles.balanceHint}>Đã bao gồm thu nhập từ các công việc hoàn thành</Text></View>
+      <View style={styles.balance}>
+        <Text style={styles.balanceLabel}>SỐ DƯ CÓ THỂ RÚT</Text>
+        <Text style={styles.balanceAmount}>{formatMoney(balance)}đ</Text>
+        <Text style={styles.balanceHint}>Đã bao gồm thu nhập từ các công việc hoàn thành</Text>
+      </View>
       <SectionLabel>PHƯƠNG THỨC NHẬN TIỀN</SectionLabel>
       {methods.map(({ label, detail, Icon }) => <Pressable key={label} onPress={() => setMethod(label)} style={[styles.method, method === label && styles.methodSelected]}><View style={styles.methodIcon}><Icon size={19} color="#333" /></View><View style={styles.methodInfo}><Text style={styles.methodTitle}>{label}</Text><Text style={styles.methodDetail}>{detail}</Text></View><View style={[styles.radio, method === label && styles.radioSelected]}>{method === label ? <View style={styles.radioDot} /> : null}</View></Pressable>)}
       <SectionLabel>SỐ TIỀN MUỐN RÚT</SectionLabel>
-      <AccountCard><View style={styles.amountRow}><TextInput value={amount} onChangeText={(value) => setAmount(value.replace(/[^0-9]/g, ""))} keyboardType="number-pad" placeholder="Nhập số tiền" placeholderTextColor="#aaa" style={styles.input} /><Text style={styles.currency}>đ</Text></View><Text style={styles.available}>Tối thiểu 20.000đ · Tối đa 850.000đ</Text></AccountCard>
+      <AccountCard>
+        <View style={styles.amountRow}>
+          <TextInput value={amount} onChangeText={(value) => setAmount(value.replace(/[^0-9]/g, ""))} keyboardType="number-pad" placeholder="Nhập số tiền" placeholderTextColor="#aaa" style={styles.input} />
+          <Text style={styles.currency}>đ</Text>
+        </View>
+        <Text style={styles.available}>Tối thiểu 20.000đ · Tối đa {formatMoney(balance)}đ</Text>
+      </AccountCard>
       <PrimaryButton title="Tạo yêu cầu rút tiền" onPress={() => {
-        if (!parsed || parsed < 20000 || parsed > 850000) {
-          Alert.alert("Số tiền chưa hợp lệ", "Vui lòng nhập số tiền từ 20.000đ đến 850.000đ.");
+        if (balance < 20000) {
+          Alert.alert("Số dư chưa đủ", "Bạn cần hoàn thành công việc để có tối thiểu 20.000đ trước khi rút.");
+          return;
+        }
+        if (!parsed || parsed < 20000 || parsed > balance) {
+          Alert.alert("Số tiền chưa hợp lệ", `Vui lòng nhập số tiền từ 20.000đ đến ${formatMoney(balance)}đ.`);
           return;
         }
         Alert.alert("Đã tạo yêu cầu", `${parsed.toLocaleString("vi-VN")}đ sẽ được chuyển qua ${method}.`);

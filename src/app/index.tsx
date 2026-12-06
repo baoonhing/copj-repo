@@ -1,4 +1,5 @@
 import { ThemedText } from "@/components/themed-text";
+import { useAppStore } from "@/store/appStore";
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { useState} from "react";
 import * as Device from "expo-device";
@@ -33,22 +34,26 @@ function getDevMenuHint() {
 }
 
 export default function LoginEmailScreen({}) {
+  const { setDraftEmail } = useAppStore();
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const handleContinue = () => {
-    if (email.trim() === "") {
+    const trimmed = email.trim();
+    if (trimmed === "") {
       setError("Vui lòng nhập email");
       return;
     }
-    if (
-      !email.includes("@") ||
-      !email.includes("gmail") ||
-      !email.includes(".com")
-    ) {
+    if (!trimmed.includes("@") || !trimmed.includes(".")) {
       setError("Email không hợp lệ");
       return;
     }
     setError("");
+    setDraftEmail(trimmed);
+    router.push("/login1");
+  };
+  const handleQuickContinue = () => {
+    setError("");
+    setDraftEmail(email.trim());
     router.push("/login1");
   };
   return (
@@ -87,7 +92,7 @@ export default function LoginEmailScreen({}) {
       <TouchableOpacity
         style={styles.buttonall}
         activeOpacity={0.8}
-        onPress={handleContinue}
+        onPress={handleQuickContinue}
       >
         <View style={styles.iconContainer}>
           <Image
@@ -102,7 +107,7 @@ export default function LoginEmailScreen({}) {
       <TouchableOpacity
         style={styles.buttonall}
         activeOpacity={0.8}
-        onPress={handleContinue}
+        onPress={handleQuickContinue}
       >
         <View style={styles.iconContainer}>
           <FontAwesome name="apple" size={20} color="#000000" />
@@ -113,7 +118,7 @@ export default function LoginEmailScreen({}) {
       <TouchableOpacity
         style={styles.buttonall}
         activeOpacity={0.8}
-        onPress={handleContinue}
+        onPress={handleQuickContinue}
       >
         <View style={styles.iconContainer}>
           <Ionicons name="call" size={20} color="#000000" />

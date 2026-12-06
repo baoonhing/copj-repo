@@ -1,21 +1,26 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { BottomTabBarProps } from "expo-router/js-tabs";
 import {
   PlatformPressable,
   Text,
   useLinkBuilder,
-  useTheme,
 } from "expo-router/react-navigation";
 import { StyleSheet, View } from "react-native";
-const CustomNavBar = ({ state, descriptors, navigation }: any) => {
-  const { colors } = useTheme();
+
+const CustomNavBar = ({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  insets,
+}: BottomTabBarProps) => {
   const { buildHref } = useLinkBuilder();
   return (
-    <View style={styles.container}>
-      {state.routes.map((route: any, index: number) => {
-        console.log("route:", route);
+    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {state.routes.map((route, index) => {
         const { options } = descriptors[route.key];
         const label =
-          options.tabBarLabel !== undefined
+          typeof options.tabBarLabel === "string"
             ? options.tabBarLabel
             : options.title !== undefined
               ? options.title
@@ -23,29 +28,19 @@ const CustomNavBar = ({ state, descriptors, navigation }: any) => {
 
         const isFocused = state.index === index;
         const onPress = () => {
-          const event = navigation.emit({
+          const event = emitter.emit({
             type: "tabPress",
             target: route.key,
             canPreventDefault: true,
-            data: {
-              behavior: {
-                scrollToTop:
-                  isFocused &&
-                  options.tabBarRepeatedPressBehavior?.scrollToTop !== false,
-                popToTop:
-                  isFocused &&
-                  options.tabBarRepeatedPressBehavior?.popToTop !== false,
-              },
-            },
           });
 
           if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
+            navigateToTab(route.key);
           }
         };
 
         const onLongPress = () => {
-          navigation.emit({
+          emitter.emit({
             type: "tabLongPress",
             target: route.key,
           });
@@ -63,8 +58,8 @@ const CustomNavBar = ({ state, descriptors, navigation }: any) => {
             style={styles.tab}
           >
             {getIcon(route.name, isFocused)}
-            <Text style={{ color: isFocused ? 'black' : '#8e8e93' }}>
-              {label as string}
+            <Text style={{ color: isFocused ? "black" : "#8e8e93" }}>
+              {label}
             </Text>
           </PlatformPressable>
         );
@@ -94,14 +89,16 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     alignItems: "center",
     width: "100%",
-    justifyContent: "center",
-    alignSelf: "center",
-    bottom: 30,
+    justifyContent: "space-around",
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#e5e5ea",
   },
   tab: {
-    flexDirection: "row",
+    flex: 1,
     alignItems: "center",
-    paddingHorizontal: 25,
+    justifyContent: "center",
+    paddingVertical: 4,
   },
 });
 export default CustomNavBar;

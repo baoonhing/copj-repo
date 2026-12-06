@@ -1,16 +1,35 @@
 import { AccountCard, AccountPage, PrimaryButton, SectionLabel } from "@/components/account/AccountPage";
+import { useAppStore } from "@/store/appStore";
 import { useState } from "react";
-import { Alert, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 
 const fields = [
-  { key: "name", label: "Họ và tên", initial: "Phương Vy" },
-  { key: "phone", label: "Số điện thoại", initial: "090 123 4567", keyboardType: "phone-pad" as const },
-  { key: "email", label: "Email", initial: "phuongvy@email.com", keyboardType: "email-address" as const },
-  { key: "address", label: "Địa chỉ", initial: "Ký túc xá khu B" },
+  { key: "name" as const, label: "Họ và tên" },
+  { key: "phone" as const, label: "Số điện thoại", keyboardType: "phone-pad" as const },
+  { key: "email" as const, label: "Email", keyboardType: "email-address" as const },
+  { key: "address" as const, label: "Địa chỉ" },
 ];
 
 export default function PersonalInfoScreen() {
-  const [values, setValues] = useState(Object.fromEntries(fields.map((field) => [field.key, field.initial])));
+  const { account, updateAccount } = useAppStore();
+  const [values, setValues] = useState({
+    name: account.name,
+    phone: account.phone,
+    email: account.email,
+    address: account.address,
+  });
+
+  const handleSave = async () => {
+    try {
+      await updateAccount(values);
+      if (Platform.OS !== "web") {
+        Alert.alert("Đã lưu", "Thông tin cá nhân của bạn đã được cập nhật vào cơ sở dữ liệu.");
+      }
+    } catch (err) {
+      Alert.alert("Lỗi", (err as Error).message || "Không thể lưu thông tin cá nhân.");
+    }
+  };
+
   return (
     <AccountPage title="Thông tin cá nhân" subtitle="Thông tin này giúp mọi người nhận biết và liên hệ với bạn khi cần.">
       <SectionLabel>THÔNG TIN CỦA BẠN</SectionLabel>
@@ -30,7 +49,7 @@ export default function PersonalInfoScreen() {
         ))}
       </AccountCard>
       <Text style={styles.note}>Số điện thoại và email chỉ được dùng để liên hệ về công việc và tài khoản.</Text>
-      <PrimaryButton title="Lưu thay đổi" onPress={() => Alert.alert("Đã lưu", "Thông tin cá nhân của bạn đã được cập nhật trên thiết bị này.")} />
+      <PrimaryButton title="Lưu thay đổi" onPress={handleSave} />
     </AccountPage>
   );
 }
