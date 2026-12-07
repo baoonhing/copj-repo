@@ -5,8 +5,8 @@ const cors = require("cors");
 const app = express();
 
 // Middlewares
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "20mb" }));
+app.use(express.urlencoded({ extended: true, limit: "20mb" }));
 app.use(cors());
 
 // Routes
@@ -17,6 +17,8 @@ app.get("/", (req, res) => {
 app.use("/api/user", require("./routes/user.routes"));
 app.use("/api/jobs", require("./routes/job.routes"));
 app.use("/api/messages", require("./routes/message.routes"));
+app.use("/api/notifications", require("./routes/notification.routes"));
+app.use("/api/feedbacks", require("./routes/feedback.routes"));
 
 // Error Handling Middleware
 app.use((err, req, res, next) => {

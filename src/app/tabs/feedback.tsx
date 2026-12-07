@@ -1,5 +1,7 @@
+import { API_BASE_URL, getCurrentUser } from "@/config/api";
 import { Feather, Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import {
   Image,
   Pressable,
@@ -59,7 +61,48 @@ const initialPosts: Post[] = [
 ];
 
 export default function FeedbackScreen() {
-  const posts: typeof initialPosts = [];
+  const [posts, setPosts] = useState<any[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetch(`${API_BASE_URL}/api/feedbacks`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const mapped = rows.map((r: any) => {
+            let imgs: string[] = [];
+            if (r.images) {
+              try {
+                imgs = JSON.parse(r.images);
+              } catch {}
+            }
+            const d = r.created_at ? new Date(r.created_at) : null;
+            const dateStr =
+              d && !isNaN(d.getTime())
+                ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+                : "";
+            return {
+              id: String(r.id),
+              fromUserId: Number(r.from_user_id),
+              toUserId: Number(r.to_user_id),
+              toName: r.to_name || "Người dùng",
+              jobTitle: r.job_title || "",
+              createdAt: dateStr,
+              name: r.from_name || "Người dùng",
+              verified: Boolean(r.from_cccd && String(r.from_cccd).trim() !== ""),
+              avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(r.from_name || "U")}&background=3A3A3A&color=fff`,
+              rating: Number(r.rating || 5),
+              time: `${"★".repeat(Number(r.rating || 5))} ${Number(r.rating || 5)}/5`,
+              caption: r.comment || "",
+              image: Array.isArray(imgs) && imgs.length > 0 ? imgs[0] : null,
+              likes: 0,
+            };
+          });
+          setPosts(mapped);
+        })
+        .catch(() => {});
+    }, [])
+  );
   const [selectedTab, setSelectedTab] = useState<number>(0);
   const [likedPosts, setLikedPosts] = useState<string[]>([]);
   const [commentingPost, setCommentingPost] = useState<string | null>(null);
@@ -84,19 +127,48 @@ export default function FeedbackScreen() {
     setDraft("");
   };
 
+  const myId = getCurrentUser()?.id;
+  const shownPosts = posts.filter((p) =>
+    selectedTab === 0 ? p.toUserId === myId : p.fromUserId === myId
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
+      {/* 2 Tab phân loại Feedback */}
+      <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingVertical: 10, gap: 10, borderBottomWidth: 1, borderBottomColor: "#eee" }}>
+        {["Feedback từ Tasker", "Feedback của bạn"].map((label, idx) => {
+          const active = selectedTab === idx;
+          return (
+            <Pressable
+              key={label}
+              onPress={() => setSelectedTab(idx)}
+              style={{
+                flex: 1,
+                paddingVertical: 10,
+                borderRadius: 20,
+                backgroundColor: active ? "#000" : "#f3f4f6",
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "700", color: active ? "#fff" : "#374151" }}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {/* Danh sách Feedback/Review */}
       <ScrollView
         contentContainerStyle={styles.feed}
         showsVerticalScrollIndicator={false}
       >
-        {posts.length === 0 ? (
+        {shownPosts.length === 0 ? (
           <View style={{ alignItems: "center", marginTop: 80 }}>
             <Text style={{ color: "#8e8e93", fontSize: 15 }}>Chưa có feedback nào.</Text>
           </View>
         ) : (
-          posts.map((post) => {
+          shownPosts.map((post) => {
           const isLiked = likedPosts.includes(post.id);
           const comments = addedComments[post.id] ?? [];
 
@@ -117,7 +189,22 @@ export default function FeedbackScreen() {
                       />
                     )}
                   </View>
-                  <Text style={styles.time}>{post.time}</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={[styles.time, { color: "#f59e0b", fontWeight: "700" }]}>{post.time}</Text>
+                    {post.createdAt ? (
+                      <Text style={{ fontSize: 11, color: "#6b7280" }}>• {post.createdAt}</Text>
+                    ) : null}
+                  </View>
+                  {selectedTab === 1 && (
+                    <Text style={{ fontSize: 12, color: "#2563eb", fontWeight: "600", marginTop: 2 }}>
+                      Gửi đến: {post.toName}
+                    </Text>
+                  )}
+                  {post.jobTitle ? (
+                    <Text style={{ fontSize: 12, color: "#374151", marginTop: 2 }}>
+                      Bài đăng: <Text style={{ fontWeight: "600" }}>{post.jobTitle}</Text>
+                    </Text>
+                  ) : null}
                 </View>
                 <TouchableOpacity hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                   <Ionicons name="ellipsis-horizontal" size={20} color="#000" />

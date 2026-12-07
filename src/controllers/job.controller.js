@@ -1,4 +1,5 @@
 const Job = require("../models/job.model");
+const Notification = require("../models/notification.model");
 
 const createJob = async (req, res) => {
     try {
@@ -131,10 +132,57 @@ const updateJobStatus = async (req, res) => {
         if (!updated) {
             return res.status(404).json({ message: "Khong tim thay cong viec!" });
         }
+
+        // Tạo thông báo tự động theo trạng thái
+        if (status === "pending_confirm" && updated.user_id) {
+            await Notification.createNotification({
+                user_id: updated.user_id,
+                job_id: updated.id,
+                type: "confirm_job",
+                title: "Chờ xác nhận hoàn thành",
+                content: `Công việc "${updated.title}" đã hoàn thành. Nhấn để xác nhận và giải ngân.`,
+            });
+        } else if (status === "done" && updated.worker_id) {
+            await Notification.createNotification({
+                user_id: updated.worker_id,
+                job_id: updated.id,
+                type: "request_feedback",
+                title: "Yêu cầu đánh giá (Feedback)",
+                content: `Công việc "${updated.title}" đã được giải ngân. Hãy gửi đánh giá cho người đăng!`,
+            });
+        }
+
         return res.status(200).json(updated);
     } catch (error) {
         console.error("Loi updateJobStatus:", error);
         return res.status(500).json({ message: "Loi server khi cap nhat trang thai." });
+    }
+};
+
+const updateJob = async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const { title, location, reward, job_type, time_option, description, experience, images } = req.body;
+        if (!id || !title || !reward) {
+            return res.status(400).json({ message: "Thieu thong tin cap nhat!" });
+        }
+        const updated = await Job.updateJob(id, {
+            title: title.trim(),
+            location: location ? location.trim() : null,
+            reward: Number(reward),
+            job_type,
+            time_option,
+            description,
+            experience,
+            images,
+        });
+        if (!updated) {
+            return res.status(400).json({ message: "Khong the sua bai dang da hoan thanh!" });
+        }
+        return res.status(200).json({ message: "Cap nhat thanh cong!", job: updated });
+    } catch (error) {
+        console.error("Loi updateJob:", error);
+        return res.status(500).json({ message: "Loi server khi cap nhat bai dang." });
     }
 };
 
@@ -147,4 +195,5 @@ module.exports = {
     acceptJob,
     getAcceptedJobs,
     updateJobStatus,
+    updateJob,
 };

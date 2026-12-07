@@ -1,8 +1,8 @@
 import { API_BASE_URL, getCurrentUser } from "@/config/api";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Image,
@@ -20,20 +20,18 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const JOB_TYPES = ["Khẩn cấp", "Thú cưng", "Dọn dẹp", "Chuyển đồ", "Khác"];
-const TIME_OPTIONS = [
-  "Ngay bây giờ",
-  "Trong hôm nay",
-  "Ngày mai",
-  "Cuối tuần này",
-];
+const TIME_OPTIONS = ["Ngay bây giờ", "Hôm nay"];
+const HOUR_PRESETS = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"];
 const MAX_IMAGES = 5;
-const SERVICE_FEE_RATE = 0.05;
+const SERVICE_FEE_RATE = 0.1;
 
 // 30000 -> "30.000"
 const formatMoney = (n: number) =>
   String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
 export default function PostJobScreen({}) {
+  const { id: editId } = useLocalSearchParams<{ id?: string }>();
+  const isEdit = Boolean(editId && /^\d+$/.test(editId));
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState(
     "Kí túc xá khu A\nĐHQG TP Hồ Chí Minh",
@@ -45,7 +43,52 @@ export default function PostJobScreen({}) {
   const [experience, setExperience] = useState<"Không yêu cầu kinh nghiệm" | "Yêu cầu kinh nghiệm">("Không yêu cầu kinh nghiệm");
   const [images, setImages] = useState<string[]>([]);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!isEdit) return;
+    fetch(`${API_BASE_URL}/api/jobs/${editId}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((row) => {
+        if (!row) return;
+        setTitle(row.title || "");
+        setLocation(row.location || "");
+        setReward(String(row.reward || ""));
+        setJobType(row.job_type || "");
+        setTime(row.time_option || "");
+        setDesc(row.description || "");
+        if (row.experience === "Yêu cầu kinh nghiệm" || row.experience === "Không yêu cầu kinh nghiệm") {
+          setExperience(row.experience);
+        }
+        if (row.images) {
+          try {
+            const parsed = JSON.parse(row.images);
+            if (Array.isArray(parsed)) setImages(parsed);
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [editId, isEdit]);
   const [picker, setPicker] = useState<"type" | "time" | null>(null);
+  const [selectedDateOffset, setSelectedDateOffset] = useState(0);
+  const [customHour, setCustomHour] = useState(() => {
+    const d = new Date();
+    const nextH = (d.getHours() + 1) % 24;
+    return `${String(nextH).padStart(2, "0")}:00`;
+  });
+  const [timePickerError, setTimePickerError] = useState("");
+
+  const upcomingDates = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yyyy = d.getFullYear();
+    return {
+      offset: i,
+      label: i === 0 ? `Hôm nay (${dd}/${mm})` : i === 1 ? `Ngày mai (${dd}/${mm})` : `${dd}/${mm}`,
+      fullDate: `${dd}/${mm}/${yyyy}`,
+    };
+  });
 
   const rewardNumber = Number(reward) || 0;
   const fee = Math.round(rewardNumber * SERVICE_FEE_RATE);
@@ -60,10 +103,13 @@ export default function PostJobScreen({}) {
       mediaTypes: ["images"],
       allowsMultipleSelection: true,
       selectionLimit: MAX_IMAGES - images.length,
-      quality: 0.8,
+      quality: 0.4,
+      base64: true,
     });
     if (!result.canceled) {
-      const uris = result.assets.map((a) => a.uri);
+      const uris = result.assets.map((a) =>
+        a.base64 ? `data:image/jpeg;base64,${a.base64}` : a.uri
+      );
       setImages((prev) => [...prev, ...uris].slice(0, MAX_IMAGES));
     }
   };
@@ -89,8 +135,10 @@ export default function PostJobScreen({}) {
 
     setError("");
     try {
-      const response = await fetch(`${API_BASE_URL}/api/jobs`, {
-        method: "POST",
+      const url = isEdit ? `${API_BASE_URL}/api/jobs/${editId}` : `${API_BASE_URL}/api/jobs`;
+      const method = isEdit ? "PUT" : "POST";
+      const response = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           user_id: user.id,
@@ -106,10 +154,10 @@ export default function PostJobScreen({}) {
       });
       const data = await response.json();
       if (!response.ok) {
-        setError(data.message || "Đăng việc thất bại!");
+        setError(data.message || (isEdit ? "Lưu thay đổi thất bại!" : "Đăng việc thất bại!"));
         return;
       }
-      Alert.alert("Đăng việc thành công", "", [
+      Alert.alert(isEdit ? "Lưu thay đổi thành công" : "Đăng việc thành công", "", [
         { text: "OK", onPress: () => router.back() },
       ]);
     } catch (err) {
@@ -128,7 +176,7 @@ export default function PostJobScreen({}) {
         >
           <Ionicons name="chevron-back" size={28} color="#000000" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Đăng việc</Text>
+        <Text style={styles.headerTitle}>{isEdit ? "Chỉnh sửa công việc" : "Đăng việc"}</Text>
       </View>
 
       <KeyboardAvoidingView
@@ -288,7 +336,7 @@ export default function PostJobScreen({}) {
             </Text>
           </View>
           <View style={styles.summaryRow}>
-            <Text style={styles.summaryText}>Phí dịch vụ (5%)</Text>
+            <Text style={styles.summaryText}>Phí dịch vụ (10%)</Text>
             <Text style={styles.summaryText}>{formatMoney(fee)} vnđ</Text>
           </View>
           <View style={styles.summaryRow}>
@@ -304,7 +352,7 @@ export default function PostJobScreen({}) {
             activeOpacity={0.8}
             onPress={handlePost}
           >
-            <Text style={styles.buttonText}>Đăng</Text>
+            <Text style={styles.buttonText}>{isEdit ? "Lưu thay đổi" : "Đăng"}</Text>
           </TouchableOpacity>
         </SafeAreaView>
       </KeyboardAvoidingView>
@@ -317,25 +365,171 @@ export default function PostJobScreen({}) {
         onRequestClose={() => setPicker(null)}
       >
         <Pressable style={styles.backdrop} onPress={() => setPicker(null)}>
-          <View style={styles.sheet}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
             <Text style={styles.sheetTitle}>
-              {picker === "type" ? "Loại công việc" : "Thời gian"}
+              {picker === "type" ? "Loại công việc" : "Thời gian thực hiện"}
             </Text>
-            {(picker === "type" ? JOB_TYPES : TIME_OPTIONS).map((opt) => (
-              <TouchableOpacity
-                key={opt}
-                style={styles.sheetItem}
-                activeOpacity={0.7}
-                onPress={() => {
-                  if (picker === "type") setJobType(opt);
-                  else setTime(opt);
-                  setPicker(null);
-                }}
-              >
-                <Text style={styles.sheetItemText}>{opt}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+
+            {picker === "type" ? (
+              JOB_TYPES.map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  style={styles.sheetItem}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setJobType(opt);
+                    setPicker(null);
+                  }}
+                >
+                  <Text style={styles.sheetItemText}>{opt}</Text>
+                </TouchableOpacity>
+              ))
+            ) : (
+              <View>
+                {/* 2 lựa chọn nhanh: Ngay bây giờ & Hôm nay */}
+                {TIME_OPTIONS.map((opt) => (
+                  <TouchableOpacity
+                    key={opt}
+                    style={styles.sheetItem}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setTime(opt);
+                      setTimePickerError("");
+                      setPicker(null);
+                    }}
+                  >
+                    <Text style={styles.sheetItemText}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+
+                {/* Chọn ngày & giờ cụ thể (chỉ từ hôm nay trở về sau) */}
+                <Text style={{ fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 14, marginBottom: 8 }}>
+                  Hoặc chọn ngày & giờ cụ thể:
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    {upcomingDates.map((d) => {
+                      const active = selectedDateOffset === d.offset;
+                      return (
+                        <TouchableOpacity
+                          key={d.offset}
+                          onPress={() => {
+                            setSelectedDateOffset(d.offset);
+                            setTimePickerError("");
+                          }}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: 16,
+                            borderWidth: 1,
+                            borderColor: active ? "#000" : "#d1d5db",
+                            backgroundColor: active ? "#000" : "#fff",
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: active ? "#fff" : "#374151" }}>
+                            {d.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+
+                <Text style={{ fontSize: 12, color: "#6b7280", marginBottom: 6 }}>
+                  Chọn giờ hoặc nhập (HH:MM):
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    {HOUR_PRESETS.map((h) => {
+                      const active = customHour === h;
+                      return (
+                        <TouchableOpacity
+                          key={h}
+                          onPress={() => {
+                            setCustomHour(h);
+                            setTimePickerError("");
+                          }}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 12,
+                            backgroundColor: active ? "#000" : "#f3f4f6",
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: active ? "#fff" : "#111" }}>
+                            {h}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+
+                <TextInput
+                  value={customHour}
+                  onChangeText={(v) => {
+                    setCustomHour(v);
+                    setTimePickerError("");
+                  }}
+                  placeholder="HH:MM (ví dụ 14:30)"
+                  style={{
+                    borderWidth: 1,
+                    borderColor: "#d1d5db",
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    fontSize: 14,
+                    marginBottom: 8,
+                  }}
+                />
+
+                {timePickerError !== "" && (
+                  <Text style={{ color: "#dc2626", fontSize: 12, marginBottom: 8 }}>{timePickerError}</Text>
+                )}
+
+                <TouchableOpacity
+                  onPress={() => {
+                    const match = /^(\d{1,2}):(\d{2})$/.exec(customHour.trim());
+                    if (!match) {
+                      setTimePickerError("Giờ không hợp lệ! Vui lòng nhập dạng HH:MM (ví dụ 14:30).");
+                      return;
+                    }
+                    const hh = Number(match[1]);
+                    const mm = Number(match[2]);
+                    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+                      setTimePickerError("Giờ phải từ 00:00 đến 23:59.");
+                      return;
+                    }
+                    const now = new Date();
+                    if (selectedDateOffset === 0) {
+                      const chosenMinutes = hh * 60 + mm;
+                      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+                      if (chosenMinutes < nowMinutes) {
+                        setTimePickerError("Không thể chọn giờ trong quá khứ! Hãy chọn từ hiện tại trở đi.");
+                        return;
+                      }
+                    }
+                    const chosenDate = upcomingDates[selectedDateOffset];
+                    const formattedHour = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+                    setTime(`${formattedHour} - ${chosenDate.fullDate}`);
+                    setTimePickerError("");
+                    setPicker(null);
+                  }}
+                  style={{
+                    backgroundColor: "#000",
+                    borderRadius: 10,
+                    paddingVertical: 11,
+                    alignItems: "center",
+                    marginTop: 4,
+                  }}
+                >
+                  <Text style={{ color: "#fff", fontWeight: "700", fontSize: 14 }}>
+                    Xác nhận ngày & giờ
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </Pressable>
         </Pressable>
       </Modal>
     </SafeAreaView>

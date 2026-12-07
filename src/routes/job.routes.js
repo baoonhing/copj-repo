@@ -1,5 +1,5 @@
 const express = require("express");
-const { createJob, getMyJobs, getJobDetail, deleteJob, getAllOpenJobs, acceptJob, getAcceptedJobs, updateJobStatus } = require("../controllers/job.controller");
+const { createJob, getMyJobs, getJobDetail, deleteJob, getAllOpenJobs, acceptJob, getAcceptedJobs, updateJobStatus, updateJob } = require("../controllers/job.controller");
 const router = express.Router();
 
 // Lấy tất cả việc đang tuyển: GET /api/jobs
@@ -19,6 +19,9 @@ router.post("/:id/accept", acceptJob);
 
 // Cập nhật trạng thái công việc: PUT /api/jobs/:id/status
 router.put("/:id/status", updateJobStatus);
+
+// Cập nhật nội dung công việc: PUT /api/jobs/:id
+router.put("/:id", updateJob);
 
 // Lấy chi tiết 1 công việc: GET /api/jobs/:id
 router.get("/:id", getJobDetail);

@@ -13,6 +13,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   Animated,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -156,7 +157,13 @@ const toSource = (img: any) => (typeof img === "string" ? { uri: img } : img);
 export default function SwitchMode() {
   const [selected, setSelected] = useState(0);
   const slideX = useRef(new Animated.Value(0)).current;
-  const [selectedCategory, setCategory] = useState<string>("Urgency");
+  const [selectedCategory, setCategory] = useState<string>("All");
+  const [priceModalOpen, setPriceModalOpen] = useState(false);
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [appliedMin, setAppliedMin] = useState<number | null>(null);
+  const [appliedMax, setAppliedMax] = useState<number | null>(null);
+
   const handlePress = (index: number) => {
     setSelected(index);
     Animated.spring(slideX, {
@@ -170,13 +177,19 @@ export default function SwitchMode() {
     if (type === "Thú cưng") return "Pet";
     if (type === "Dọn dẹp") return "Cleaning";
     if (type === "Chuyển đồ") return "Moving";
-    return "Others";
+    return "More";
   };
-  const displayTask = openJobs.filter((t) => t.category === selectedCategory);
+  const displayTask = openJobs.filter((t) => {
+    const matchCategory = selectedCategory === "All" || t.category === selectedCategory;
+    const matchMin = appliedMin === null || t.rewardNumber >= appliedMin;
+    const matchMax = appliedMax === null || t.rewardNumber <= appliedMax;
+    return matchCategory && matchMin && matchMax;
+  });
 
   // Chế độ Đăng việc làm
   const [postSearch, setPostSearch] = useState("");
   const [postedJobs, setPostedJobs] = useState<PostedJob[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -189,6 +202,7 @@ export default function SwitchMode() {
             id: String(row.id),
             category: mapJobTypeToCategory(row.job_type),
             tag: `${row.job_type || "Công việc"} - ${row.time_option || "Linh hoạt"}`,
+            rewardNumber: Number(row.reward || 0),
             price: `${Number(row.reward || 0).toLocaleString("vi-VN")}đ`,
             title: row.title,
             desc: row.description || "Không có mô tả thêm.",
@@ -199,12 +213,21 @@ export default function SwitchMode() {
         })
         .catch(() => {});
 
-      // 2. Tải lịch sử đăng việc của riêng tài khoản đang đăng nhập
+      // 2. Tải lịch sử đăng việc và thông báo chưa đọc của tài khoản đang đăng nhập
       const user = getCurrentUser();
       if (!user?.id) {
         setPostedJobs([]);
+        setUnreadCount(0);
         return;
       }
+      fetch(`${API_BASE_URL}/api/notifications/user/${user.id}`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (Array.isArray(rows)) {
+            setUnreadCount(rows.filter((n: any) => !n.is_read).length);
+          }
+        })
+        .catch(() => {});
       fetch(`${API_BASE_URL}/api/jobs/user/${user.id}`)
         .then((res) => res.json())
         .then((rows) => {
@@ -279,7 +302,14 @@ export default function SwitchMode() {
             </TouchableOpacity>
 
             <View style={{ marginLeft: 12 }}>
-              <Ionicons name="notifications-outline" size={35} color="black" />
+              <TouchableOpacity onPress={() => router.push("/account/notifications" as never)} style={{ position: "relative" }}>
+                <Ionicons name="notifications-outline" size={35} color="black" />
+                {unreadCount > 0 && (
+                  <View style={{ position: "absolute", top: -2, right: -4, backgroundColor: "#ef4444", borderRadius: 10, minWidth: 18, height: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                    <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{unreadCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -325,10 +355,21 @@ export default function SwitchMode() {
                   Khoảng cách
                 </Text>
               </View>
-              <View style={styles.filterButton}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setPriceModalOpen(true)}
+                style={[
+                  styles.filterButton,
+                  (appliedMin !== null || appliedMax !== null) && {
+                    backgroundColor: "#000000",
+                    borderColor: "#000000",
+                  },
+                ]}
+              >
                 <Ionicons
                   name="cash-outline"
                   size={24}
+                  color={appliedMin !== null || appliedMax !== null ? "#ffffff" : "#000000"}
                   style={{
                     marginTop: 5,
                     marginLeft: 4,
@@ -342,11 +383,12 @@ export default function SwitchMode() {
                     paddingTop: 5,
                     marginLeft: 10,
                     marginRight: 4,
+                    color: appliedMin !== null || appliedMax !== null ? "#ffffff" : "#000000",
                   }}
                 >
                   Thù lao
                 </Text>
-              </View>
+              </TouchableOpacity>
             </View>
           </ScrollView>
           <ScrollView>
@@ -364,52 +406,42 @@ export default function SwitchMode() {
                 resizeMode="cover"
               />
             </View>
-            <View style={styles.categoriesRow}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setCategory("Urgency")}
-                style={styles.categoryItem}
-              >
-                <Siren color="black" size={32} />
-                <Text style={styles.categoryText}>Urgency</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Pet")}
-              >
-                <PawPrint color="black" size={30} />
-                <Text style={styles.categoryText}>Pet</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Cleaning")}
-              >
-                <Broom color="black" size={30} />
-                <Text style={styles.categoryText}>Cleaning</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("Moving")}
-              >
-                <Package color="black" size={30} />
-                <Text style={styles.categoryText}>Moving</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                style={styles.categoryItem}
-                onPress={() => setCategory("More")}
-              >
-                <CircleEllipsis color="black" size={30} />
-                <Text style={styles.categoryText}>More</Text>
-              </TouchableOpacity>
-            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 14 }}>
+              <View style={[styles.categoriesRow, { gap: 8, paddingHorizontal: 2 }]}>
+                {[
+                  { key: "All", label: "All", renderIcon: (c: string) => <Ionicons name="apps" size={28} color={c} /> },
+                  { key: "Urgency", label: "Urgency", renderIcon: (c: string) => <Siren color={c} size={30} /> },
+                  { key: "Pet", label: "Pet", renderIcon: (c: string) => <PawPrint color={c} size={28} /> },
+                  { key: "Cleaning", label: "Cleaning", renderIcon: (c: string) => <Broom color={c} size={28} /> },
+                  { key: "Moving", label: "Moving", renderIcon: (c: string) => <Package color={c} size={28} /> },
+                  { key: "More", label: "More", renderIcon: (c: string) => <CircleEllipsis color={c} size={28} /> },
+                ].map((cat) => {
+                  const active = selectedCategory === cat.key;
+                  return (
+                    <TouchableOpacity
+                      key={cat.key}
+                      activeOpacity={0.8}
+                      onPress={() => setCategory(cat.key)}
+                      style={[
+                        styles.categoryItem,
+                        {
+                          paddingVertical: 10,
+                          paddingHorizontal: 12,
+                          borderRadius: 14,
+                          minWidth: 66,
+                        },
+                        active && { backgroundColor: "#000000" },
+                      ]}
+                    >
+                      {cat.renderIcon(active ? "#ffffff" : "#000000")}
+                      <Text style={[styles.categoryText, active && { color: "#ffffff", fontWeight: "700" }]}>
+                        {cat.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </ScrollView>
             <View style={styles.KhamPha}>
               <Text
                 style={{ color: "black", fontSize: 17, fontFamily: "Inter" }}
@@ -488,7 +520,14 @@ export default function SwitchMode() {
               />
             </View>
             <View style={{ marginLeft: 12 }}>
-              <Ionicons name="notifications-outline" size={35} color="black" />
+              <TouchableOpacity onPress={() => router.push("/account/notifications" as never)} style={{ position: "relative" }}>
+                <Ionicons name="notifications-outline" size={35} color="black" />
+                {unreadCount > 0 && (
+                  <View style={{ position: "absolute", top: -2, right: -4, backgroundColor: "#ef4444", borderRadius: 10, minWidth: 18, height: 18, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 }}>
+                    <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{unreadCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
               <View style={styles.pBellDot} />
             </View>
           </View>
@@ -592,17 +631,19 @@ export default function SwitchMode() {
                       />
                     )}
                     <View style={styles.pActions}>
-                      <TouchableOpacity
-                        hitSlop={8}
-                        onPress={() =>
-                          router.push({
-                            pathname: POST_ROUTES.postJob,
-                            params: { id: job.id },
-                          } as never)
-                        }
-                      >
-                        <Ionicons name="create-outline" size={24} color="#000" />
-                      </TouchableOpacity>
+                      {job.status !== "done" && (
+                        <TouchableOpacity
+                          hitSlop={8}
+                          onPress={() =>
+                            router.push({
+                              pathname: POST_ROUTES.postJob,
+                              params: { id: job.id },
+                            } as never)
+                          }
+                        >
+                          <Ionicons name="create-outline" size={24} color="#000" />
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity
                         hitSlop={8}
                         onPress={() => handleDeletePosted(job.id)}
@@ -660,6 +701,127 @@ export default function SwitchMode() {
           </ScrollView>
         </>
       )}
+      {/* Modal lọc khoảng giá thù lao */}
+      <Modal
+        visible={priceModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPriceModalOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.45)",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <View style={{ backgroundColor: "#fff", borderRadius: 16, padding: 18 }}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: "#111", marginBottom: 12 }}>
+              Lọc theo thù lao (VNĐ)
+            </Text>
+
+            <Text style={{ fontSize: 13, color: "#555", marginBottom: 8 }}>Chọn nhanh khoảng giá:</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+              {[
+                { label: "Tất cả", min: null, max: null },
+                { label: "Dưới 50.000đ", min: null, max: 50000 },
+                { label: "50.000đ - 100.000đ", min: 50000, max: 100000 },
+                { label: "Trên 100.000đ", min: 100000, max: null },
+              ].map((preset) => (
+                <TouchableOpacity
+                  key={preset.label}
+                  onPress={() => {
+                    setMinPrice(preset.min !== null ? String(preset.min) : "");
+                    setMaxPrice(preset.max !== null ? String(preset.max) : "");
+                    setAppliedMin(preset.min);
+                    setAppliedMax(preset.max);
+                    setPriceModalOpen(false);
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 20,
+                    backgroundColor: "#f3f4f6",
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: "#111" }}>{preset.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={{ fontSize: 13, color: "#555", marginBottom: 6 }}>Hoặc tự nhập khoảng giá:</Text>
+            <View style={{ flexDirection: "row", gap: 10, marginBottom: 16 }}>
+              <TextInput
+                placeholder="Từ (vd: 20000)"
+                keyboardType="number-pad"
+                value={minPrice}
+                onChangeText={setMinPrice}
+                style={{
+                  flex: 1,
+                  borderWidth: 1,
+                  borderColor: "#d1d5db",
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              />
+              <TextInput
+                placeholder="Đến (vd: 100000)"
+                keyboardType="number-pad"
+                value={maxPrice}
+                onChangeText={setMaxPrice}
+                style={{
+                  flex: 1,
+                  borderWidth: 1,
+                  borderColor: "#d1d5db",
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                }}
+              />
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setMinPrice("");
+                  setMaxPrice("");
+                  setAppliedMin(null);
+                  setAppliedMax(null);
+                  setPriceModalOpen(false);
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: "#d1d5db",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontWeight: "600", color: "#374151" }}>Xóa lọc</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setAppliedMin(minPrice.trim() ? Number(minPrice.trim()) : null);
+                  setAppliedMax(maxPrice.trim() ? Number(maxPrice.trim()) : null);
+                  setPriceModalOpen(false);
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  backgroundColor: "#000000",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontWeight: "700", color: "#ffffff" }}>Áp dụng</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -1,5 +1,6 @@
 import { API_BASE_URL, getCurrentUser } from '@/config/api';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -165,7 +166,12 @@ function Sheet({
 export default function ChitietCVScreen() {
   const params = useLocalSearchParams();
   const jobId = (params.id as string) || '1';
+  const shouldOpenFeedback = params.openFeedback === '1';
   const isDbJob = /^\d+$/.test(jobId);
+  const [fbModal, setFbModal] = useState(false);
+  const [fbStars, setFbStars] = useState(5);
+  const [fbComment, setFbComment] = useState('');
+  const [fbImages, setFbImages] = useState<string[]>([]);
   const [job, setJob] = useState<any>(
     isDbJob
       ? {
@@ -205,6 +211,7 @@ export default function ChitietCVScreen() {
         setJob({
           id: String(row.id),
           user_id: row.user_id,
+          worker_id: row.worker_id,
           poster: row.poster_name || 'Người dùng',
           rating: '0.0 (mới)',
           postedAgo: 'Vừa đăng tải',
@@ -213,7 +220,7 @@ export default function ChitietCVScreen() {
           urgentText: row.job_type ? `${row.job_type.toUpperCase()} - ${row.time_option || 'Linh hoạt'}` : 'CÔNG VIỆC',
           pay: Number(row.reward || 0),
           time: row.time_option || 'Ngay bây giờ',
-          date: 'Hôm nay',
+          date: '',
           location: row.location || 'Chưa cập nhật địa điểm',
           tags: [row.job_type || 'Khác', row.experience || 'Không yêu cầu kinh nghiệm'],
           images: Array.isArray(parsedImages) ? parsedImages : [],
@@ -222,6 +229,17 @@ export default function ChitietCVScreen() {
           setStatus(row.status);
         } else {
           setStatus('open');
+        }
+        if (shouldOpenFeedback) {
+          const me = getCurrentUser();
+          if (me?.id) {
+            fetch(`${API_BASE_URL}/api/feedbacks/check?jobId=${jobId}&fromUserId=${me.id}`)
+              .then((r) => r.json())
+              .then((d) => {
+                if (!d.exists) setFbModal(true);
+              })
+              .catch(() => {});
+          }
         }
       })
       .catch((err) => {
@@ -345,7 +363,52 @@ export default function ChitietCVScreen() {
         body: JSON.stringify({ status: 'done' }),
       }).catch(() => {});
     }
-    Alert.alert('Giải ngân thành công', 'Bạn đã giải ngân thù lao thành công!');
+    Alert.alert('Giải ngân thành công', 'Bạn đã giải ngân thù lao thành công! Hãy đánh giá người làm.', [
+      { text: 'Đánh giá ngay', onPress: () => setFbModal(true) },
+    ]);
+  };
+
+  const handlePickFbImage = async () => {
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.4,
+      base64: true,
+    });
+    if (!res.canceled && res.assets[0]) {
+      const a = res.assets[0];
+      const uri = a.base64 ? `data:image/jpeg;base64,${a.base64}` : a.uri;
+      setFbImages((prev) => [...prev, uri].slice(0, 3));
+    }
+  };
+
+  const handleSubmitFeedback = async () => {
+    const me = getCurrentUser();
+    if (!me?.id) return;
+    const toUserId = isOwner ? job.worker_id : job.user_id;
+    if (!toUserId) {
+      setFbModal(false);
+      return;
+    }
+    try {
+      await fetch(`${API_BASE_URL}/api/feedbacks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          job_id: Number(jobId),
+          from_user_id: me.id,
+          to_user_id: Number(toUserId),
+          rating: fbStars,
+          comment: fbComment.trim(),
+          images: fbImages,
+        }),
+      });
+      setFbModal(false);
+      setFbComment('');
+      setFbImages([]);
+      Alert.alert('Cảm ơn bạn', 'Đánh giá của bạn đã được lưu!');
+    } catch {
+      Alert.alert('Lỗi', 'Không gửi được đánh giá.');
+    }
   };
 
   const submitRating = () => {
@@ -570,7 +633,7 @@ export default function ChitietCVScreen() {
           <Text style={styles.label}>Thời gian thực hiện:</Text>
           <View>
             <Text style={styles.value}>{job.time}</Text>
-            <Text style={styles.value}>{job.date}</Text>
+            {job.date ? <Text style={styles.value}>{job.date}</Text> : null}
           </View>
         </View>
 
@@ -804,6 +867,72 @@ export default function ChitietCVScreen() {
           </TouchableOpacity>
         </View>
       </Sheet>
+      {/* Modal Đánh giá (Feedback) */}
+      <Modal visible={fbModal} transparent animationType="fade" onRequestClose={() => setFbModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 18 }}>
+            <Text style={{ fontSize: 17, fontWeight: '700', color: '#111', marginBottom: 10 }}>
+              Đánh giá công việc
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {[1, 2, 3, 4, 5].map((s) => (
+                <TouchableOpacity key={s} onPress={() => setFbStars(s)}>
+                  <Ionicons name={s <= fbStars ? 'star' : 'star-outline'} size={30} color="#f59e0b" />
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              placeholder="Viết nhận xét của bạn..."
+              value={fbComment}
+              onChangeText={setFbComment}
+              multiline
+              style={{
+                borderWidth: 1,
+                borderColor: '#d1d5db',
+                borderRadius: 10,
+                padding: 10,
+                minHeight: 80,
+                textAlignVertical: 'top',
+                marginBottom: 10,
+              }}
+            />
+            <TouchableOpacity
+              onPress={handlePickFbImage}
+              style={{
+                borderWidth: 1,
+                borderColor: '#d1d5db',
+                borderRadius: 10,
+                paddingVertical: 9,
+                alignItems: 'center',
+                marginBottom: 10,
+              }}
+            >
+              <Text style={{ fontWeight: '600', color: '#374151' }}>+ Thêm hình ảnh ({fbImages.length}/3)</Text>
+            </TouchableOpacity>
+            {fbImages.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                {fbImages.map((uri, i) => (
+                  <Image key={i} source={{ uri }} style={{ width: 64, height: 64, borderRadius: 8, marginRight: 8 }} />
+                ))}
+              </ScrollView>
+            )}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => setFbModal(false)}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 10, borderWidth: 1, borderColor: '#d1d5db', alignItems: 'center' }}
+              >
+                <Text style={{ fontWeight: '600', color: '#374151' }}>Để sau</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSubmitFeedback}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 10, backgroundColor: '#000', alignItems: 'center' }}
+              >
+                <Text style={{ fontWeight: '700', color: '#fff' }}>Gửi đánh giá</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -116,11 +116,45 @@ const getJobsByWorkerId = async (worker_id) => {
 // Cập nhật trạng thái công việc (doing, done, pending...)
 const updateJobStatus = async (id, status) => {
     const pool = await poolPromise;
+    const query =
+        status === "done"
+            ? "UPDATE Jobs SET status = @status, completed_at = GETDATE() OUTPUT INSERTED.* WHERE id = @id"
+            : "UPDATE Jobs SET status = @status OUTPUT INSERTED.* WHERE id = @id";
     const result = await pool
         .request()
         .input("id", sql.Int, id)
         .input("status", sql.VarChar(30), status)
-        .query("UPDATE Jobs SET status = @status OUTPUT INSERTED.* WHERE id = @id");
+        .query(query);
+    return result.recordset[0];
+};
+
+// Cập nhật nội dung bài đăng (chỉ khi chưa hoàn thành)
+const updateJob = async (id, { title, location, reward, job_type, time_option, description, experience, images }) => {
+    const pool = await poolPromise;
+    const result = await pool
+        .request()
+        .input("id", sql.Int, id)
+        .input("title", sql.NVarChar(200), title)
+        .input("location", sql.NVarChar(255), location || null)
+        .input("reward", sql.Int, reward)
+        .input("job_type", sql.NVarChar(50), job_type || null)
+        .input("time_option", sql.NVarChar(50), time_option || null)
+        .input("description", sql.NVarChar(sql.MAX), description || null)
+        .input("experience", sql.NVarChar(100), experience || "Không yêu cầu kinh nghiệm")
+        .input("images", sql.NVarChar(sql.MAX), images ? JSON.stringify(images) : null)
+        .query(`
+            UPDATE Jobs
+            SET title = @title,
+                location = @location,
+                reward = @reward,
+                job_type = @job_type,
+                time_option = @time_option,
+                description = @description,
+                experience = @experience,
+                images = @images
+            OUTPUT INSERTED.*
+            WHERE id = @id AND status <> 'done'
+        `);
     return result.recordset[0];
 };
 
@@ -133,4 +167,5 @@ module.exports = {
     acceptJob,
     getJobsByWorkerId,
     updateJobStatus,
+    updateJob,
 };

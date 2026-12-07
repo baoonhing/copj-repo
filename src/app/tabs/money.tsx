@@ -35,13 +35,11 @@ const REVENUE_DATA = {
   growth: 0,
   thisMonth: 0,
   jobsDone: 0,
-  chart: [
-    { label: 'T4', value: 0, height: 4 },
-    { label: 'T5', value: 0, height: 4 },
-    { label: 'T6', value: 0, height: 4 },
-    { label: 'T7', value: 0, height: 4 },
-    { label: 'T8', value: 0, height: 4 },
-  ],
+  chart: Array.from({ length: 12 }, (_, i) => ({
+    label: `T${i + 1}`,
+    value: 0,
+    height: 4,
+  })),
   transactions: [] as {
     id: number;
     type: string;
@@ -54,7 +52,15 @@ const REVENUE_DATA = {
   }[],
 };
 
-const TX_FILTERS = ['Tất cả', 'Urgency', 'Pet', 'Cleaning', 'Moving'];
+const TX_FILTERS = ['Tất cả', 'Urgency', 'Pet', 'Cleaning', 'Moving', 'Khác'];
+
+const mapJobTypeToFilter = (type?: string) => {
+  if (type === 'Khẩn cấp' || type === 'Urgency') return 'Urgency';
+  if (type === 'Thú cưng' || type === 'Pet') return 'Pet';
+  if (type === 'Dọn dẹp' || type === 'Cleaning') return 'Cleaning';
+  if (type === 'Chuyển đồ' || type === 'Moving') return 'Moving';
+  return 'Khác';
+};
 
 function Sheet({
   visible,
@@ -96,29 +102,59 @@ export default function MoneyScreen() {
         .then((rows) => {
           if (!Array.isArray(rows)) return;
           const doneJobs = rows.filter((r: any) => r.status === 'done');
-          const total = doneJobs.reduce((sum: number, r: any) => {
-            const reward = Number(r.reward || 0);
-            return sum + (reward - Math.round(reward * 0.1));
-          }, 0);
+          const monthlyTotals = Array(12).fill(0);
+          let total = 0;
+
           const transactions = doneJobs.map((r: any) => {
             const reward = Number(r.reward || 0);
             const net = reward - Math.round(reward * 0.1);
+            total += net;
+
+            const d = r.completed_at
+              ? new Date(r.completed_at)
+              : r.created_at
+              ? new Date(r.created_at)
+              : new Date();
+            const monthIdx = isNaN(d.getTime()) ? new Date().getMonth() : d.getMonth();
+            monthlyTotals[monthIdx] += net;
+
+            const timeStr = isNaN(d.getTime())
+              ? 'Hôm nay'
+              : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
             return {
               id: r.id,
-              type: r.job_type || 'Khác',
+              type: mapJobTypeToFilter(r.job_type),
               icon: 'check-circle-outline' as const,
               color: '#2E9E00',
               title: `Hoàn thành: ${r.title}`,
-              time: r.time_option || 'Hôm nay',
+              time: timeStr,
               amount: net,
               code: `GD${r.id}`,
             };
           });
+
+          const maxVal = Math.max(...monthlyTotals, 0);
+          const chart = monthlyTotals.map((val, idx) => ({
+            label: `T${idx + 1}`,
+            value: val,
+            height: maxVal > 0 && val > 0 ? Math.max(10, Math.round((val / maxVal) * 96)) : 4,
+          }));
+
+          const currentMonth = new Date().getMonth();
+          setSelectedBar(currentMonth);
+          setTimeout(() => {
+            chartScrollRef.current?.scrollTo({
+              x: Math.max(0, currentMonth * 50 - 100),
+              animated: true,
+            });
+          }, 150);
           setData({
             ...REVENUE_DATA,
             total,
-            thisMonth: total,
+            thisMonth: monthlyTotals[currentMonth],
             jobsDone: doneJobs.length,
+            chart,
             transactions,
           });
         })
@@ -134,6 +170,7 @@ export default function MoneyScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState('');
   const toastTimer = useRef<any>(null);
+  const chartScrollRef = useRef<ScrollView>(null);
 
   const showToast = (text: string) => {
     setToast(text);
@@ -203,34 +240,36 @@ export default function MoneyScreen() {
               <Text style={styles.chartHint}>Chạm vào cột để xem doanh thu</Text>
             )}
           </View>
-          <View style={styles.chartRow}>
-            {data.chart.map((c, i) => (
-              <TouchableOpacity
-                key={c.label}
-                activeOpacity={0.8}
-                style={styles.barCol}
-                onPress={() => setSelectedBar(selectedBar === i ? null : i)}
-              >
-                <View
-                  style={[
-                    styles.barItem,
-                    {
-                      height: c.height,
-                      opacity: selectedBar === null || selectedBar === i ? 1 : 0.45,
-                    },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.barLabel,
-                    selectedBar === i && { color: COLORS.darkGreen, fontWeight: '800' },
-                  ]}
+          <ScrollView ref={chartScrollRef} horizontal showsHorizontalScrollIndicator={false}>
+            <View style={[styles.chartRow, { gap: 12, paddingHorizontal: 6 }]}>
+              {data.chart.map((c, i) => (
+                <TouchableOpacity
+                  key={c.label}
+                  activeOpacity={0.8}
+                  style={[styles.barCol, { minWidth: 38 }]}
+                  onPress={() => setSelectedBar(selectedBar === i ? null : i)}
                 >
-                  {c.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+                  <View
+                    style={[
+                      styles.barItem,
+                      {
+                        height: c.height,
+                        opacity: selectedBar === null || selectedBar === i ? 1 : 0.45,
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.barLabel,
+                      selectedBar === i && { color: COLORS.darkGreen, fontWeight: '800' },
+                    ]}
+                  >
+                    {c.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </ScrollView>
         </View>
 
         {/* 2 ô thống kê */}
