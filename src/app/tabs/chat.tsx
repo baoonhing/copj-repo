@@ -125,7 +125,7 @@ export default function ChatListScreen() {
       )
     );
     // 2. Chuyển trang
-    router.push({ pathname: "/chat/chatdetail", params: { id } } as any);
+    router.push({ pathname: "/chat/chatdetail", params: { id, otherName: selectedPerson?.name } } as any);
   };
 
   const renderItem = ({ item }: { item: any }) => (

@@ -728,7 +728,7 @@ export default function ChitietCVScreen() {
           <Text style={styles.sheetInfoLine}>Thời gian: {job.time} · {job.date}</Text>
           <Text style={styles.sheetInfoLine}>Địa điểm: {job.location}</Text>
           <Text style={[styles.sheetInfoLine, { color: COLORS.green, fontWeight: '700' }]}>
-            Thù lao: {formatMoney(pay)} vnd
+            Thực nhận: {formatMoney(pay - Math.round(pay * 0.1))} vnd
           </Text>
         </View>
         <Text style={styles.sheetNote}>
@@ -772,7 +772,7 @@ export default function ChitietCVScreen() {
       <Sheet visible={sheet === 'finish'} onClose={() => setSheet(null)}>
         <Text style={styles.sheetTitle}>Hoàn thành công việc?</Text>
         <Text style={styles.sheetNote}>
-          Hãy chắc chắn bạn đã giao xong hàng cho người đăng. Thù lao {formatMoney(pay)} vnd sẽ được cộng vào ví.
+          Hãy chắc chắn bạn đã hoàn thành xong công việc. Số tiền thực nhận {formatMoney(pay - Math.round(pay * 0.1))} vnd sẽ được cộng vào ví.
         </Text>
         <View style={styles.sheetBtnRow}>
           <TouchableOpacity style={[styles.sheetBtn, styles.sheetBtnGhost]} onPress={() => setSheet(null)}>

@@ -339,17 +339,14 @@ export default function SwitchMode() {
               <View style={styles.FilterButtonKC}>
                 <Ionicons
                   name="map-outline"
-                  size={24}
-                  style={{ marginTop: 5, marginLeft: 4, marginRight: 5 }}
+                  size={20}
                 />
                 <Text
+                  numberOfLines={1}
                   style={{
                     fontFamily: "Inter",
-                    fontSize: 14,
+                    fontSize: 13,
                     textAlign: "center",
-                    paddingTop: 5,
-                    marginLeft: "auto",
-                    marginRight: 4,
                   }}
                 >
                   Khoảng cách
@@ -528,7 +525,6 @@ export default function SwitchMode() {
                   </View>
                 )}
               </TouchableOpacity>
-              <View style={styles.pBellDot} />
             </View>
           </View>
 
@@ -893,11 +889,10 @@ const styles = StyleSheet.create({
     fontFamily: "Hind Kochi",
     color: "white",
     textAlign: "center",
-    marginLeft: "auto",
   },
   findtaskButton: {
     backgroundColor: "#E6E6E6",
-    width: 320,
+    flex: 1,
     height: 40,
     borderRadius: 8,
     flexDirection: "row",
@@ -911,24 +906,31 @@ const styles = StyleSheet.create({
   filter: {
     flexDirection: "row",
     marginTop: 19,
+    gap: 6,
+    width: "100%",
   },
   filterButton: {
+    flex: 1,
     borderRadius: 6,
     borderWidth: 1,
     height: 35,
-    width: 120,
     flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
     borderColor: "#E6E6E6",
-    marginLeft: 5,
   },
   FilterButtonKC: {
+    flex: 1.2,
     borderRadius: 6,
     borderWidth: 1,
     height: 35,
-    width: 152,
     flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 6,
     borderColor: "#E6E6E6",
-    marginLeft: 5,
   },
   scrollContentContainer: {
     alignItems: "center",

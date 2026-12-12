@@ -6,11 +6,13 @@ import {
   useTheme,
 } from "expo-router/react-navigation";
 import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 const CustomNavBar = ({ state, descriptors, navigation }: any) => {
+  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { buildHref } = useLinkBuilder();
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}>
       {state.routes.map((route: any, index: number) => {
         console.log("route:", route);
         const { options } = descriptors[route.key];
@@ -94,9 +96,8 @@ const styles = StyleSheet.create({
     backgroundColor: "white",
     alignItems: "center",
     width: "100%",
-    justifyContent: "center",
-    alignSelf: "center",
-    bottom: 30,
+    justifyContent: "space-around",
+    paddingTop: 10,
   },
   tab: {
     flexDirection: "row",

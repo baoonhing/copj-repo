@@ -27,7 +27,9 @@ export default function JobHistoryScreen() {
             id: String(r.id),
             title: r.title,
             type: r.job_type || "Công việc",
-            date: r.time_option || "Hôm nay",
+            date: (r.status === "Hoàn thành" && (r.completed_at || r.updated_at))
+              ? new Date(r.completed_at || r.updated_at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" })
+              : (r.time_option || "Hôm nay"),
             price: `${Number(r.reward || 0).toLocaleString("vi-VN")}đ`,
             status:
               r.status === "done"
