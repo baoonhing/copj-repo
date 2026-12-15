@@ -34,9 +34,9 @@ export default function PostJobScreen({}) {
   const isEdit = Boolean(editId && /^\d+$/.test(editId));
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState(
-    "Kí túc xá khu A\nĐHQG TP Hồ Chí Minh",
+    "",
   );
-  const [reward, setReward] = useState("30000");
+  const [reward, setReward] = useState("");
   const [jobType, setJobType] = useState("");
   const [time, setTime] = useState("");
   const [desc, setDesc] = useState("");
@@ -125,6 +125,18 @@ export default function PostJobScreen({}) {
     }
     if (rewardNumber <= 0) {
       setError("Thù lao phải lớn hơn 0");
+      return;
+    }
+    if (location.trim() === "") {
+      setError("Vui lòng nhập địa điểm");
+      return;
+    }
+    if (jobType.trim() === "") {
+      setError("Vui lòng chọn loại công việc");
+      return;
+    }
+    if (time.trim() === "") {
+      setError("Vui lòng chọn thời gian");
       return;
     }
     const user = getCurrentUser();

@@ -121,7 +121,7 @@ const getUsers = async (req, res) => {
 const updateUser = async (req, res) => {
     try {
         const id = Number(req.params.id);
-        const { full_name, phone, email, address } = req.body;
+        const { full_name, phone, email, address, cccd } = req.body;
 
         if (!id || !full_name || !email) {
             return res.status(400).json({ message: "Thieu thong tin bat buoc (ten, email)!" });
@@ -132,6 +132,7 @@ const updateUser = async (req, res) => {
             phone: phone ? phone.trim() : null,
             email: email.trim().toLowerCase(),
             address: address ? address.trim() : null,
+            cccd: cccd ? String(cccd).trim() : null,
         });
 
         if (!updatedUser) {

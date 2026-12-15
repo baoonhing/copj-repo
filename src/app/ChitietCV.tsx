@@ -1,4 +1,6 @@
 import { API_BASE_URL, getCurrentUser } from '@/config/api';
+import { getRatingInfo } from '@/utils/ratingRank';
+import { formatTimeAgo } from '@/utils/timeAgo';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -172,6 +174,17 @@ export default function ChitietCVScreen() {
   const [fbStars, setFbStars] = useState(5);
   const [fbComment, setFbComment] = useState('');
   const [fbImages, setFbImages] = useState<string[]>([]);
+  const [jobFeedbacks, setJobFeedbacks] = useState<any[]>([]);
+
+  const loadJobFeedbacks = () => {
+    if (!isDbJob) return;
+    fetch(`${API_BASE_URL}/api/feedbacks?jobId=${jobId}`)
+      .then((r) => r.json())
+      .then((rows) => {
+        if (Array.isArray(rows)) setJobFeedbacks(rows);
+      })
+      .catch(() => {});
+  };
   const [job, setJob] = useState<any>(
     isDbJob
       ? {
@@ -213,8 +226,10 @@ export default function ChitietCVScreen() {
           user_id: row.user_id,
           worker_id: row.worker_id,
           poster: row.poster_name || 'Người dùng',
-          rating: '0.0 (mới)',
-          postedAgo: 'Vừa đăng tải',
+          verified: Boolean(row.poster_cccd && String(row.poster_cccd).trim() !== ''),
+          rating: getRatingInfo(row.poster_rating).label,
+          ratingColor: getRatingInfo(row.poster_rating).color,
+          postedAgo: formatTimeAgo(row.created_at),
           title: row.title || '',
           desc: row.description || 'Không có mô tả thêm.',
           urgentText: row.job_type ? `${row.job_type.toUpperCase()} - ${row.time_option || 'Linh hoạt'}` : 'CÔNG VIỆC',
@@ -230,16 +245,19 @@ export default function ChitietCVScreen() {
         } else {
           setStatus('open');
         }
-        if (shouldOpenFeedback) {
-          const me = getCurrentUser();
-          if (me?.id) {
-            fetch(`${API_BASE_URL}/api/feedbacks/check?jobId=${jobId}&fromUserId=${me.id}`)
-              .then((r) => r.json())
-              .then((d) => {
-                if (!d.exists) setFbModal(true);
-              })
-              .catch(() => {});
-          }
+        loadJobFeedbacks();
+        const me = getCurrentUser();
+        if (me?.id) {
+          fetch(`${API_BASE_URL}/api/feedbacks/check?jobId=${jobId}&fromUserId=${me.id}`)
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.exists) {
+                setRated(true);
+              } else if (shouldOpenFeedback) {
+                setFbModal(true);
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch((err) => {
@@ -390,7 +408,7 @@ export default function ChitietCVScreen() {
       return;
     }
     try {
-      await fetch(`${API_BASE_URL}/api/feedbacks`, {
+      const res = await fetch(`${API_BASE_URL}/api/feedbacks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -402,9 +420,17 @@ export default function ChitietCVScreen() {
           images: fbImages,
         }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setFbModal(false);
+        Alert.alert('Thông báo', err.message || 'Không gửi được đánh giá.');
+        return;
+      }
+      setRated(true);
       setFbModal(false);
       setFbComment('');
       setFbImages([]);
+      loadJobFeedbacks();
       Alert.alert('Cảm ơn bạn', 'Đánh giá của bạn đã được lưu!');
     } catch {
       Alert.alert('Lỗi', 'Không gửi được đánh giá.');
@@ -461,10 +487,17 @@ export default function ChitietCVScreen() {
         );
       }
       return (
-        <View style={{ padding: 14, borderRadius: 12, backgroundColor: '#f3f4f6', alignItems: 'center', marginTop: 12 }}>
-          <Text style={{ color: '#4b5563', fontWeight: '600', fontSize: 14 }}>
-            {status === 'done' ? 'Công việc này đã hoàn thành' : 'Đây là công việc bạn đã đăng'}
-          </Text>
+        <View>
+          <View style={{ padding: 14, borderRadius: 12, backgroundColor: '#f3f4f6', alignItems: 'center', marginTop: 12 }}>
+            <Text style={{ color: '#4b5563', fontWeight: '600', fontSize: 14 }}>
+              {status === 'done' ? 'Công việc này đã hoàn thành' : 'Đây là công việc bạn đã đăng'}
+            </Text>
+          </View>
+          {status === 'done' && !rated && (
+            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => setFbModal(true)}>
+              <Text style={styles.secondaryBtnText}>Đánh giá tasker</Text>
+            </TouchableOpacity>
+          )}
         </View>
       );
     }
@@ -514,8 +547,10 @@ export default function ChitietCVScreen() {
           </Text>
         </View>
         {!rated && (
-          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => setSheet('rate')}>
-            <Text style={styles.secondaryBtnText}>Đánh giá người đăng</Text>
+          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => setFbModal(true)}>
+            <Text style={styles.secondaryBtnText}>
+              {isOwner ? 'Đánh giá người nhận' : 'Đánh giá người đăng'}
+            </Text>
           </TouchableOpacity>
         )}
       </View>
@@ -542,11 +577,13 @@ export default function ChitietCVScreen() {
         <View style={styles.posterRow}>
           <Avatar name={job.poster} />
           <Text style={styles.posterName}>{job.poster}</Text>
-          <Ionicons name="checkmark-circle" size={16} color={COLORS.blue} style={{ marginLeft: 4 }} />
-          <Ionicons name="star" size={13} color={COLORS.star} style={{ marginLeft: 14 }} />
-          <Text style={styles.ratingText}>
+          {job.verified !== false && (
+            <Ionicons name="checkmark-circle" size={16} color={COLORS.blue} style={{ marginLeft: 4 }} />
+          )}
+          <Ionicons name="star" size={13} color={job.ratingColor || COLORS.star} style={{ marginLeft: 14 }} />
+          <Text style={[styles.ratingText, { color: job.ratingColor || COLORS.star }]}>
             {' '}
-            {job.rating} ({job.ratingLabel})
+            {job.ratingLabel ? `${job.rating} (${job.ratingLabel})` : job.rating}
           </Text>
         </View>
         <Text style={styles.postedAgo}>{job.postedAgo}</Text>
@@ -711,6 +748,60 @@ export default function ChitietCVScreen() {
             <Text style={styles.secondaryBtnText}>Chat với người đăng</Text>
           </TouchableOpacity>
         )}
+
+        {status === 'done' && (() => {
+          const meId = Number(getCurrentUser()?.id || 0);
+          const myFb = jobFeedbacks.find((f) => Number(f.from_user_id) === meId);
+          const otherFb = jobFeedbacks.find((f) => Number(f.from_user_id) !== meId);
+          const renderFbCard = (title: string, fb: any) => {
+            let imgs: string[] = [];
+            if (fb?.images) {
+              try {
+                const parsed = typeof fb.images === 'string' ? JSON.parse(fb.images) : fb.images;
+                if (Array.isArray(parsed)) imgs = parsed;
+              } catch {}
+            }
+            return (
+              <View style={styles.fbSection} key={title}>
+                <Text style={styles.fbSectionTitle}>{title}</Text>
+                {fb ? (
+                  <View style={styles.fbCard}>
+                    <View style={styles.fbHeaderRow}>
+                      <Text style={styles.fbAuthor}>{fb.from_name || 'Người dùng'}</Text>
+                      <View style={styles.fbStarsRow}>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <Ionicons
+                            key={n}
+                            name={n <= Number(fb.rating) ? 'star' : 'star-outline'}
+                            size={14}
+                            color="#F59E0B"
+                            style={{ marginLeft: 2 }}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                    {fb.comment ? <Text style={styles.fbCommentText}>{fb.comment}</Text> : null}
+                    {imgs.length > 0 && (
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+                        {imgs.map((uri, idx) => (
+                          <Image key={idx} source={{ uri }} style={styles.fbThumb} />
+                        ))}
+                      </ScrollView>
+                    )}
+                  </View>
+                ) : (
+                  <Text style={styles.fbEmptyText}>Chưa có đánh giá.</Text>
+                )}
+              </View>
+            );
+          };
+          return (
+            <View style={{ marginTop: 20 }}>
+              {renderFbCard('Feedback của bạn', myFb)}
+              {renderFbCard(isOwner ? 'Feedback từ tasker' : 'Feedback từ người đăng', otherFb)}
+            </View>
+          );
+        })()}
       </ScrollView>
 
       {/* Toast thông báo */}
@@ -1167,4 +1258,20 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   toastText: { color: '#fff', fontSize: 13, fontWeight: '600', textAlign: 'center' },
+
+  fbSection: { marginBottom: 14 },
+  fbSectionTitle: { fontSize: 14, fontWeight: '700', color: '#111827', marginBottom: 8 },
+  fbCard: {
+    backgroundColor: '#F9FAFB',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    padding: 12,
+  },
+  fbHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  fbAuthor: { fontSize: 13, fontWeight: '600', color: '#111827' },
+  fbStarsRow: { flexDirection: 'row', alignItems: 'center' },
+  fbCommentText: { fontSize: 13, color: '#374151', marginTop: 6, lineHeight: 18 },
+  fbThumb: { width: 64, height: 64, borderRadius: 8, marginRight: 8 },
+  fbEmptyText: { fontSize: 13, color: '#9CA3AF', fontStyle: 'italic' },
 });

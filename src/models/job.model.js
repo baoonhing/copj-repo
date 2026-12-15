@@ -1,4 +1,5 @@
 const { sql, poolPromise } = require("../config/db");
+const { getRatingSubquery } = require("../utils/ratingSql");
 
 // Thêm công việc mới vào bảng Jobs
 const createJob = async ({ user_id, title, location, reward, job_type, time_option, description, experience, images }) => {
@@ -39,7 +40,8 @@ const getJobById = async (id) => {
         .request()
         .input("id", sql.Int, id)
         .query(`
-            SELECT j.*, u.full_name AS poster_name, u.cccd AS poster_cccd
+            SELECT j.*, u.full_name AS poster_name, u.cccd AS poster_cccd,
+                   ${getRatingSubquery("u.id")} AS poster_rating
             FROM Jobs j
             JOIN Users u ON j.user_id = u.id
             WHERE j.id = @id
@@ -78,7 +80,8 @@ const getAllOpenJobs = async () => {
     const result = await pool
         .request()
         .query(`
-            SELECT j.*, u.full_name AS poster_name, u.cccd AS poster_cccd
+            SELECT j.*, u.full_name AS poster_name, u.cccd AS poster_cccd,
+                   ${getRatingSubquery("u.id")} AS poster_rating
             FROM Jobs j
             JOIN Users u ON j.user_id = u.id
             WHERE j.status = 'pending'

@@ -1,6 +1,6 @@
 import { API_BASE_URL, getCurrentUser } from "@/config/api";
 import { Feather, Ionicons, MaterialIcons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   Image,
@@ -83,6 +83,7 @@ export default function FeedbackScreen() {
                 : "";
             return {
               id: String(r.id),
+              jobId: r.job_id ? String(r.job_id) : null,
               fromUserId: Number(r.from_user_id),
               toUserId: Number(r.to_user_id),
               toName: r.to_name || "Người dùng",
@@ -174,54 +175,64 @@ export default function FeedbackScreen() {
 
           return (
             <View key={post.id} style={styles.post}>
-              {/* Header của bài viết */}
-              <View style={styles.postHeader}>
-                <Image source={{ uri: post.avatar }} style={styles.avatar} />
-                <View style={styles.identity}>
-                  <View style={styles.nameLine}>
-                    <Text style={styles.name}>{post.name}</Text>
-                    {post.verified && (
-                      <MaterialIcons
-                        name="verified"
-                        size={16}
-                        color="#1d9bf0"
-                        style={styles.verified}
-                      />
+              <TouchableOpacity
+                activeOpacity={post.jobId ? 0.75 : 1}
+                disabled={!post.jobId}
+                onPress={() => {
+                  if (post.jobId) {
+                    router.push({ pathname: "/ChitietCV", params: { id: post.jobId } } as never);
+                  }
+                }}
+              >
+                {/* Header của bài viết */}
+                <View style={styles.postHeader}>
+                  <Image source={{ uri: post.avatar }} style={styles.avatar} />
+                  <View style={styles.identity}>
+                    <View style={styles.nameLine}>
+                      <Text style={styles.name}>{post.name}</Text>
+                      {post.verified && (
+                        <MaterialIcons
+                          name="verified"
+                          size={16}
+                          color="#1d9bf0"
+                          style={styles.verified}
+                        />
+                      )}
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Text style={[styles.time, { color: "#f59e0b", fontWeight: "700" }]}>{post.time}</Text>
+                      {post.createdAt ? (
+                        <Text style={{ fontSize: 11, color: "#6b7280" }}>• {post.createdAt}</Text>
+                      ) : null}
+                    </View>
+                    {selectedTab === 1 && (
+                      <Text style={{ fontSize: 12, color: "#2563eb", fontWeight: "600", marginTop: 2 }}>
+                        Gửi đến: {post.toName}
+                      </Text>
                     )}
-                  </View>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Text style={[styles.time, { color: "#f59e0b", fontWeight: "700" }]}>{post.time}</Text>
-                    {post.createdAt ? (
-                      <Text style={{ fontSize: 11, color: "#6b7280" }}>• {post.createdAt}</Text>
+                    {post.jobTitle ? (
+                      <Text style={{ fontSize: 12, color: "#374151", marginTop: 2 }}>
+                        Bài đăng: <Text style={{ fontWeight: "600" }}>{post.jobTitle}</Text>
+                      </Text>
                     ) : null}
                   </View>
-                  {selectedTab === 1 && (
-                    <Text style={{ fontSize: 12, color: "#2563eb", fontWeight: "600", marginTop: 2 }}>
-                      Gửi đến: {post.toName}
-                    </Text>
-                  )}
-                  {post.jobTitle ? (
-                    <Text style={{ fontSize: 12, color: "#374151", marginTop: 2 }}>
-                      Bài đăng: <Text style={{ fontWeight: "600" }}>{post.jobTitle}</Text>
-                    </Text>
-                  ) : null}
+                  <TouchableOpacity hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                    <Ionicons name="ellipsis-horizontal" size={20} color="#000" />
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                  <Ionicons name="ellipsis-horizontal" size={20} color="#000" />
-                </TouchableOpacity>
-              </View>
 
-              {/* Hình ảnh (nếu có) */}
-              {post.image ? (
-                <Image
-                  source={{ uri: post.image }}
-                  style={styles.postImage}
-                  resizeMode="cover"
-                />
-              ) : null}
+                {/* Hình ảnh (nếu có) */}
+                {post.image ? (
+                  <Image
+                    source={{ uri: post.image }}
+                    style={styles.postImage}
+                    resizeMode="cover"
+                  />
+                ) : null}
 
-              {/* Nội dung đánh giá */}
-              <Text style={styles.caption}>{post.caption}</Text>
+                {/* Nội dung đánh giá */}
+                <Text style={styles.caption}>{post.caption}</Text>
+              </TouchableOpacity>
 
               {/* Cụm Thích & Bình luận */}
               <View style={styles.actions}>

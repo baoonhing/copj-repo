@@ -1,4 +1,5 @@
-import { getCurrentUser, setCurrentUser } from "@/config/api";
+import { API_BASE_URL, getCurrentUser, setCurrentUser } from "@/config/api";
+import { getRatingInfo } from "@/utils/ratingRank";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -63,7 +64,21 @@ export default function AccountScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setUser(getCurrentUser());
+      const current = getCurrentUser();
+      setUser(current);
+      if (!current?.id) return;
+      fetch(`${API_BASE_URL}/api/user`)
+        .then((res) => res.json())
+        .then((rows) => {
+          if (!Array.isArray(rows)) return;
+          const fresh = rows.find((r: any) => r.id === current.id);
+          if (fresh) {
+            const updated = { ...current, ...fresh };
+            setCurrentUser(updated);
+            setUser(updated);
+          }
+        })
+        .catch(() => {});
     }, [])
   );
 
@@ -99,8 +114,8 @@ export default function AccountScreen() {
               )}
             </View>
             <View style={styles.ratingRow}>
-              <Ionicons name="star" size={14} color="#f59e0b" style={{ marginRight: 4 }} />
-              <Text style={styles.rating}>0.0 (mới)</Text>
+              <Ionicons name="star" size={14} color={getRatingInfo((user as any)?.rating).color} style={{ marginRight: 4 }} />
+              <Text style={[styles.rating, { color: getRatingInfo((user as any)?.rating).color }]}>{getRatingInfo((user as any)?.rating).label}</Text>
               <Text style={styles.divider}>|</Text>
               <Text style={styles.ratingMeta}>Điểm tích lũy: 0/100</Text>
             </View>

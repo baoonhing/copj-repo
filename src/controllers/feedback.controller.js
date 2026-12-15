@@ -6,6 +6,10 @@ const createFeedback = async (req, res) => {
         if (!job_id || !from_user_id || !to_user_id || !rating) {
             return res.status(400).json({ message: "Thieu thong tin danh gia!" });
         }
+        const already = await Feedback.hasFeedback(Number(job_id), Number(from_user_id));
+        if (already) {
+            return res.status(409).json({ message: "Ban da danh gia cong viec nay roi!" });
+        }
         const saved = await Feedback.createFeedback({
             job_id: Number(job_id),
             from_user_id: Number(from_user_id),
@@ -23,7 +27,10 @@ const createFeedback = async (req, res) => {
 
 const getFeedbacks = async (req, res) => {
     try {
-        const list = await Feedback.getAllFeedbacks();
+        const jobId = req.query.jobId ? Number(req.query.jobId) : null;
+        const list = jobId
+            ? await Feedback.getFeedbacksByJob(jobId)
+            : await Feedback.getAllFeedbacks();
         return res.status(200).json(list);
     } catch (error) {
         console.error("Loi getFeedbacks:", error);

@@ -1,4 +1,6 @@
 import { API_BASE_URL, getCurrentUser } from "@/config/api";
+import { getRatingInfo } from "@/utils/ratingRank";
+import { formatTimeAgo } from "@/utils/timeAgo";
 import { FontAwesome6, Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import {
@@ -163,6 +165,22 @@ export default function SwitchMode() {
   const [maxPrice, setMaxPrice] = useState("");
   const [appliedMin, setAppliedMin] = useState<number | null>(null);
   const [appliedMax, setAppliedMax] = useState<number | null>(null);
+  const [distanceModalOpen, setDistanceModalOpen] = useState(false);
+  const [customDistance, setCustomDistance] = useState("");
+  const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
+
+  const parseDistanceKm = (raw?: string | number | null): number | null => {
+    if (raw == null) return null;
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+    const text = String(raw).trim().toLowerCase();
+    const match = text.match(/([\d.,]+)/);
+    if (!match) return null;
+    const num = Number(match[1].replace(",", "."));
+    if (!Number.isFinite(num)) return null;
+    if (text.includes("km")) return num;
+    if (text.includes("m")) return num / 1000;
+    return num;
+  };
 
   const handlePress = (index: number) => {
     setSelected(index);
@@ -183,7 +201,8 @@ export default function SwitchMode() {
     const matchCategory = selectedCategory === "All" || t.category === selectedCategory;
     const matchMin = appliedMin === null || t.rewardNumber >= appliedMin;
     const matchMax = appliedMax === null || t.rewardNumber <= appliedMax;
-    return matchCategory && matchMin && matchMax;
+    const matchDistance = maxDistanceKm === null || (t.distanceKm !== null && t.distanceKm <= maxDistanceKm);
+    return matchCategory && matchMin && matchMax && matchDistance;
   });
 
   // Chế độ Đăng việc làm
@@ -207,6 +226,12 @@ export default function SwitchMode() {
             title: row.title,
             desc: row.description || "Không có mô tả thêm.",
             name: row.poster_name || "Người dùng",
+            user: row.poster_name || "Người dùng",
+            rating: getRatingInfo(row.poster_rating).label,
+            ratingColor: getRatingInfo(row.poster_rating).color,
+            distance: row.distance || "",
+            distanceKm: parseDistanceKm(row.distance_km ?? row.distance),
+            time: formatTimeAgo(row.created_at),
             verified: Boolean(row.poster_cccd && String(row.poster_cccd).trim() !== ""),
           }));
           setOpenJobs(mappedOpen);
@@ -246,9 +271,11 @@ export default function SwitchMode() {
         .catch(() => {});
     }, [])
   );
-  const visiblePosted = postedJobs.filter((j) =>
-    j.title.toLowerCase().includes(postSearch.trim().toLowerCase()),
-  );
+  const visiblePosted = postedJobs
+    .filter((j) =>
+      j.title.toLowerCase().includes(postSearch.trim().toLowerCase()),
+    )
+    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
   const handleDeletePosted = (id: string) => {
     setPostedJobs((prev) => prev.filter((j) => j.id !== id));
     if (/^\d+$/.test(id)) {
@@ -287,7 +314,11 @@ export default function SwitchMode() {
       {selected === 0 ? (
         <>
           <View style={styles.search}>
-            <TouchableOpacity style={styles.findtaskButton}>
+            <TouchableOpacity
+              style={styles.findtaskButton}
+              activeOpacity={0.8}
+              onPress={() => router.push("/search-task" as never)}
+            >
               <View style={{ marginRight: 4, marginLeft: 12 }}>
                 <Ionicons name="search-outline" size={24} color="#828282" />
               </View>
@@ -336,10 +367,21 @@ export default function SwitchMode() {
                   Loại task
                 </Text>
               </View>
-              <View style={styles.FilterButtonKC}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setDistanceModalOpen(true)}
+                style={[
+                  styles.FilterButtonKC,
+                  maxDistanceKm !== null && {
+                    backgroundColor: "#000000",
+                    borderColor: "#000000",
+                  },
+                ]}
+              >
                 <Ionicons
                   name="map-outline"
                   size={20}
+                  color={maxDistanceKm !== null ? "#ffffff" : "#000000"}
                 />
                 <Text
                   numberOfLines={1}
@@ -347,11 +389,16 @@ export default function SwitchMode() {
                     fontFamily: "Inter",
                     fontSize: 13,
                     textAlign: "center",
+                    color: maxDistanceKm !== null ? "#ffffff" : "#000000",
                   }}
                 >
-                  Khoảng cách
+                  {maxDistanceKm !== null
+                    ? maxDistanceKm < 1
+                      ? `≤ ${Math.round(maxDistanceKm * 1000)} m`
+                      : `≤ ${maxDistanceKm} km`
+                    : "Khoảng cách"}
                 </Text>
-              </View>
+              </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => setPriceModalOpen(true)}
@@ -486,8 +533,13 @@ export default function SwitchMode() {
                       <View style={styles.cardDivider} />
 
                       <View style={styles.cardFooter}>
-                        <Text style={styles.footerUser}>{item.user}</Text>
-                        <Text style={styles.footerRating}>★ {item.rating}</Text>
+                        <View style={styles.footerUserWrap}>
+                          <Text style={styles.footerUser}>{item.user}</Text>
+                          {item.verified && (
+                            <Ionicons name="checkmark-circle" size={14} color="#3B82F6" style={{ marginLeft: 4 }} />
+                          )}
+                        </View>
+                        <Text style={[styles.footerRating, { color: item.ratingColor }]}>★ {item.rating}</Text>
                         <Text style={styles.footerDistance}>
                           {item.distance}
                         </Text>
@@ -628,24 +680,26 @@ export default function SwitchMode() {
                     )}
                     <View style={styles.pActions}>
                       {job.status !== "done" && (
-                        <TouchableOpacity
-                          hitSlop={8}
-                          onPress={() =>
-                            router.push({
-                              pathname: POST_ROUTES.postJob,
-                              params: { id: job.id },
-                            } as never)
-                          }
-                        >
-                          <Ionicons name="create-outline" size={24} color="#000" />
-                        </TouchableOpacity>
+                        <>
+                          <TouchableOpacity
+                            hitSlop={8}
+                            onPress={() =>
+                              router.push({
+                                pathname: POST_ROUTES.postJob,
+                                params: { id: job.id },
+                              } as never)
+                            }
+                          >
+                            <Ionicons name="create-outline" size={24} color="#000" />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            hitSlop={8}
+                            onPress={() => handleDeletePosted(job.id)}
+                          >
+                            <Ionicons name="trash-outline" size={24} color="#B30000" />
+                          </TouchableOpacity>
+                        </>
                       )}
-                      <TouchableOpacity
-                        hitSlop={8}
-                        onPress={() => handleDeletePosted(job.id)}
-                      >
-                        <Ionicons name="trash-outline" size={24} color="#B30000" />
-                      </TouchableOpacity>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -818,6 +872,125 @@ export default function SwitchMode() {
           </View>
         </View>
       </Modal>
+
+      {/* Modal lọc theo khoảng cách */}
+      <Modal
+        visible={distanceModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDistanceModalOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.4)",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: "#ffffff",
+              borderRadius: 16,
+              padding: 18,
+            }}
+          >
+            <Text style={{ fontSize: 17, fontWeight: "700", marginBottom: 12 }}>
+              Chọn phạm vi khoảng cách
+            </Text>
+
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+              {[
+                { label: "Dưới 500 m", km: 0.5 },
+                { label: "Dưới 1 km", km: 1 },
+                { label: "Dưới 3 km", km: 3 },
+                { label: "Dưới 5 km", km: 5 },
+                { label: "Dưới 10 km", km: 10 },
+              ].map((preset) => {
+                const active = maxDistanceKm === preset.km && customDistance === String(preset.km);
+                return (
+                  <TouchableOpacity
+                    key={preset.label}
+                    onPress={() => {
+                      setCustomDistance(String(preset.km));
+                      setMaxDistanceKm(preset.km);
+                      setDistanceModalOpen(false);
+                    }}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 7,
+                      borderRadius: 20,
+                      borderWidth: 1,
+                      borderColor: active ? "#000" : "#e5e7eb",
+                      backgroundColor: active ? "#000" : "#f9fafb",
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "500", color: active ? "#fff" : "#111827" }}>
+                      {preset.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={{ fontSize: 13, color: "#555", marginBottom: 6 }}>
+              Hoặc nhập phạm vi tối đa (km):
+            </Text>
+            <TextInput
+              placeholder="Ví dụ: 2.5"
+              keyboardType="decimal-pad"
+              value={customDistance}
+              onChangeText={setCustomDistance}
+              style={{
+                borderWidth: 1,
+                borderColor: "#d1d5db",
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                marginBottom: 16,
+              }}
+            />
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  setCustomDistance("");
+                  setMaxDistanceKm(null);
+                  setDistanceModalOpen(false);
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: "#d1d5db",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontWeight: "600", color: "#374151" }}>Xóa lọc</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  const parsed = customDistance.trim()
+                    ? Number(customDistance.trim().replace(",", "."))
+                    : null;
+                  setMaxDistanceKm(parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+                  setDistanceModalOpen(false);
+                }}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  backgroundColor: "#000000",
+                  alignItems: "center",
+                }}
+              >
+                <Text style={{ fontWeight: "700", color: "#ffffff" }}>Áp dụng</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -954,10 +1127,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E2E2",
+    backgroundColor: "#F5F5F5",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "#111111",
     padding: 14,
     marginBottom: 14,
   },
@@ -967,67 +1140,72 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   badgeWrapper: {
-    backgroundColor: "#FFE5E5",
-    paddingHorizontal: 8,
+    backgroundColor: "#FFD6D6",
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
   },
   badgeText: {
-    color: "#E04848",
+    color: "#D32F2F",
     fontSize: 11,
-    fontWeight: "600",
+    fontWeight: "700",
   },
   cardTime: {
-    color: "#888",
+    color: "#666",
     fontSize: 11,
     marginLeft: 8,
   },
   priceBadge: {
     marginLeft: "auto",
-    backgroundColor: "#E8F8EE",
-    paddingHorizontal: 8,
+    backgroundColor: "#D6FFE0",
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
   },
   priceText: {
-    color: "#27AE60",
+    color: "#1B7A3D",
     fontSize: 12,
-    fontWeight: "bold",
+    fontWeight: "700",
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
-    color: "#111",
+    color: "#000000",
     marginBottom: 6,
   },
   cardDesc: {
     fontSize: 13,
-    color: "#666",
+    color: "#333333",
     lineHeight: 18,
   },
   cardDivider: {
     height: 1,
-    backgroundColor: "#EAEAEA",
+    backgroundColor: "#222222",
     marginVertical: 10,
+    marginHorizontal: -14,
   },
   cardFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  footerUserWrap: {
     flexDirection: "row",
     alignItems: "center",
   },
   footerUser: {
     fontSize: 12,
-    fontWeight: "600",
-    color: "#333",
+    fontWeight: "500",
+    color: "#111111",
   },
   footerRating: {
     fontSize: 12,
-    color: "#E67E22",
-    marginLeft: 14,
+    fontWeight: "600",
+    color: "#F59E0B",
   },
   footerDistance: {
     fontSize: 12,
-    color: "#888",
-    marginLeft: "auto",
+    color: "#666666",
   },
   emptyText: {
     textAlign: "center",

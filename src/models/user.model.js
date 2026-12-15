@@ -1,4 +1,5 @@
 const { sql, poolPromise } = require("../config/db");
+const { getRatingSubquery } = require("../utils/ratingSql");
 
 // Tìm 1 người dùng theo email
 const findByEmail = async (email) => {
@@ -6,7 +7,11 @@ const findByEmail = async (email) => {
     const result = await pool
         .request()
         .input("email", sql.VarChar(100), email)
-        .query("SELECT id, full_name, email, phone, cccd, address, password, created_at FROM Users WHERE email = @email");
+        .query(`
+            SELECT id, full_name, email, phone, cccd, address, password, created_at,
+                   ${getRatingSubquery("Users.id")} AS rating
+            FROM Users WHERE email = @email
+        `);
     return result.recordset[0];
 };
 
@@ -33,12 +38,16 @@ const getAllUsers = async () => {
     const pool = await poolPromise;
     const result = await pool
         .request()
-        .query("SELECT id, full_name, email, phone, cccd, address, created_at FROM Users ORDER BY id DESC");
+        .query(`
+            SELECT id, full_name, email, phone, cccd, address, created_at,
+                   ${getRatingSubquery("Users.id")} AS rating
+            FROM Users ORDER BY id DESC
+        `);
     return result.recordset;
 };
 
 // Cập nhật thông tin người dùng
-const updateUser = async (id, { full_name, phone, email, address }) => {
+const updateUser = async (id, { full_name, phone, email, address, cccd = null }) => {
     const pool = await poolPromise;
     const result = await pool
         .request()
@@ -47,12 +56,14 @@ const updateUser = async (id, { full_name, phone, email, address }) => {
         .input("phone", sql.VarChar(20), phone || null)
         .input("email", sql.VarChar(100), email)
         .input("address", sql.NVarChar(255), address || null)
+        .input("cccd", sql.VarChar(20), cccd || null)
         .query(`
             UPDATE Users
             SET full_name = @full_name,
                 phone = @phone,
                 email = @email,
-                address = @address
+                address = @address,
+                cccd = COALESCE(@cccd, cccd)
             OUTPUT INSERTED.id, INSERTED.full_name, INSERTED.email, INSERTED.phone, INSERTED.cccd, INSERTED.address, INSERTED.created_at
             WHERE id = @id
         `);

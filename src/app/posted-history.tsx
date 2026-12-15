@@ -48,7 +48,15 @@ export default function PostedHistoryScreen() {
             id: String(r.id),
             title: r.title,
             type: r.job_type || "Công việc",
-            date: r.time_option || "Hôm nay",
+            date: r.created_at
+              ? new Date(r.created_at).toLocaleString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                })
+              : r.time_option || "Hôm nay",
             price: `${Number(r.reward || 0).toLocaleString("vi-VN")}đ`,
             statusLabel: mapStatusLabel(r.status),
           }));
