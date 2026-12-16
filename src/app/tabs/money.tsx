@@ -170,7 +170,7 @@ export default function MoneyScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState('');
   const toastTimer = useRef<any>(null);
-  const chartScrollRef = useRef<ScrollView>(null);
+  const chartScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const showToast = (text: string) => {
     setToast(text);

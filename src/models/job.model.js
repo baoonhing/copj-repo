@@ -29,11 +29,20 @@ const getJobsByUserId = async (user_id) => {
     const result = await pool
         .request()
         .input("user_id", sql.Int, user_id)
-        .query("SELECT * FROM Jobs WHERE user_id = @user_id AND (hidden_by_poster = 0 OR hidden_by_poster IS NULL) ORDER BY id DESC");
+        .query(`
+            SELECT j.*,
+                   w.full_name AS worker_name,
+                   w.cccd AS worker_cccd,
+                   ${getRatingSubquery("w.id")} AS worker_rating
+            FROM Jobs j
+            LEFT JOIN Users w ON j.worker_id = w.id
+            WHERE j.user_id = @user_id AND (j.hidden_by_poster = 0 OR j.hidden_by_poster IS NULL)
+            ORDER BY j.id DESC
+        `);
     return result.recordset;
 };
 
-// Lấy chi tiết 1 công việc theo id (JOIN với bảng Users để lấy tên và CCCD người đăng)
+// Lấy chi tiết 1 công việc theo id (JOIN với bảng Users để lấy tên, CCCD người đăng và người nhận)
 const getJobById = async (id) => {
     const pool = await poolPromise;
     const result = await pool
@@ -41,9 +50,12 @@ const getJobById = async (id) => {
         .input("id", sql.Int, id)
         .query(`
             SELECT j.*, u.full_name AS poster_name, u.cccd AS poster_cccd,
-                   ${getRatingSubquery("u.id")} AS poster_rating
+                   ${getRatingSubquery("u.id")} AS poster_rating,
+                   w.full_name AS worker_name, w.cccd AS worker_cccd,
+                   ${getRatingSubquery("w.id")} AS worker_rating
             FROM Jobs j
             JOIN Users u ON j.user_id = u.id
+            LEFT JOIN Users w ON j.worker_id = w.id
             WHERE j.id = @id
         `);
     return result.recordset[0];

@@ -48,8 +48,23 @@ const getConversations = async (req, res) => {
     }
 };
 
+const getUnreadCount = async (req, res) => {
+    try {
+        const userId = Number(req.params.userId);
+        if (!userId) {
+            return res.status(200).json({ unreadCount: 0 });
+        }
+        const unreadCount = await Message.getUnreadCount(userId);
+        return res.status(200).json({ unreadCount });
+    } catch (error) {
+        console.error("Loi getUnreadCount:", error);
+        return res.status(500).json({ unreadCount: 0 });
+    }
+};
+
 module.exports = {
     sendMessage,
     getThread,
     getConversations,
+    getUnreadCount,
 };

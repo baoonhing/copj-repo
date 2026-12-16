@@ -81,7 +81,7 @@ const POST_ROUTES = {
   jobDetail: "/ChitietCV", // ChitietCV.tsx - chi tiết công việc
 };
 
-type PostedStatus = "recruiting" | "accepted" | "done";
+type PostedStatus = "recruiting" | "accepted" | "doing" | "pending_confirm" | "done";
 
 type PostedJob = {
   id: string;
@@ -92,6 +92,10 @@ type PostedJob = {
   urgent?: boolean;
   status: PostedStatus;
   taskerAvatar?: any;
+  workerName?: string;
+  workerVerified?: boolean;
+  workerRating?: string;
+  workerRatingColor?: string;
 };
 
 const POSTED_JOBS: PostedJob[] = [
@@ -124,9 +128,11 @@ const POSTED_JOBS: PostedJob[] = [
   },
 ];
 
-const POSTED_STATUS = {
+const POSTED_STATUS: Record<PostedStatus, { label: string; bg: string; color: string }> = {
   recruiting: { label: "Đang tuyển...", bg: "#E8D77A", color: "#444444" },
   accepted: { label: "Có tasker nhận", bg: "#B7D0FF", color: "#1F3F8F" },
+  doing: { label: "Đang thực hiện", bg: "#FFE4B5", color: "#9A5B00" },
+  pending_confirm: { label: "Chờ xác nhận", bg: "#E9D5FF", color: "#6B21A8" },
   done: { label: "Hoàn thành", bg: "#C9F7B8", color: "#1C5A10" },
 };
 
@@ -257,15 +263,31 @@ export default function SwitchMode() {
         .then((res) => res.json())
         .then((rows) => {
           if (!Array.isArray(rows)) return;
-          const mapped: PostedJob[] = rows.map((row: any) => ({
-            id: String(row.id),
-            title: row.title,
-            price: `${Number(row.reward).toLocaleString("vi-VN")}đ`,
-            time: row.time_option || "Mới đăng",
-            postedAgo: row.job_type || "Công việc",
-            urgent: row.job_type === "Khẩn cấp",
-            status: row.status === "done" ? "done" : row.status === "accepted" ? "accepted" : "recruiting",
-          }));
+          const mapped: PostedJob[] = rows.map((row: any) => {
+            const wRating = getRatingInfo(row.worker_rating);
+            return {
+              id: String(row.id),
+              title: row.title,
+              price: `${Number(row.reward).toLocaleString("vi-VN")}đ`,
+              time: row.time_option || "Mới đăng",
+              postedAgo: row.job_type || "Công việc",
+              urgent: row.job_type === "Khẩn cấp",
+              status:
+                row.status === "done"
+                  ? "done"
+                  : row.status === "pending_confirm"
+                    ? "pending_confirm"
+                    : row.status === "doing"
+                      ? "doing"
+                      : row.status === "accepted"
+                        ? "accepted"
+                        : "recruiting",
+              workerName: row.worker_name || undefined,
+              workerVerified: Boolean(row.worker_cccd && String(row.worker_cccd).trim() !== ""),
+              workerRating: wRating.label,
+              workerRatingColor: wRating.color,
+            };
+          });
           setPostedJobs(mapped);
         })
         .catch(() => {});
@@ -659,6 +681,24 @@ export default function SwitchMode() {
                   </View>
 
                   <Text style={styles.cardTitle}>{job.title}</Text>
+
+                  {job.workerName && (
+                    <View style={styles.workerRow}>
+                      <Text style={styles.workerLabel}>Người nhận: </Text>
+                      <Text style={styles.workerName}>{job.workerName}</Text>
+                      {job.workerVerified && (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={14}
+                          color="#3B82F6"
+                          style={{ marginLeft: 4 }}
+                        />
+                      )}
+                      <Text style={[styles.workerRating, { color: job.workerRatingColor || "#CD7F32" }]}>
+                        ★ {job.workerRating}
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.pJobBottom}>
                     <View style={[styles.pStatus, { backgroundColor: st.bg }]}>
@@ -1211,6 +1251,26 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#888",
     marginVertical: 20,
+  },
+  workerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    marginBottom: 8,
+  },
+  workerLabel: {
+    fontSize: 12,
+    color: "#6B7280",
+  },
+  workerName: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#111827",
+  },
+  workerRating: {
+    fontSize: 12,
+    fontWeight: "600",
+    marginLeft: 10,
   },
   // ----- Chế độ Đăng việc làm -----
   pSearch: {

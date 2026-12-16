@@ -1,4 +1,5 @@
 import { API_BASE_URL, getCurrentUser } from '@/config/api';
+import { formatTimeAgo } from '@/utils/timeAgo';
 import { Entypo, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -98,10 +99,10 @@ export default function ChatListScreen() {
             id: String(row.other_id),
             name: row.other_name || 'Người dùng',
             verified: Boolean(row.other_cccd && String(row.other_cccd).trim() !== ''),
-            time: '',
+            time: formatTimeAgo(row.created_at),
             lastMessage: row.last_message || '',
             online: true,
-            hasUnreadDot: false,
+            hasUnreadDot: Number(row.unread_count || 0) > 0,
             avatar: { uri: 'https://ui-avatars.com/api/?name=' + encodeURIComponent(row.other_name || 'U') + '&background=3A3A3A&color=fff' },
           }));
           setChats(mapped);
@@ -152,7 +153,7 @@ export default function ChatListScreen() {
       <View style={styles.chatContent}>
         <View style={styles.chatHeader}>
           <View style={styles.nameContainer}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={[styles.name, item.hasUnreadDot && { fontWeight: '700', color: '#000' }]} numberOfLines={1}>
               {item.name}
             </Text>
             {item.verified && (

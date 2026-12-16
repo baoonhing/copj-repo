@@ -36,11 +36,6 @@ const menuGroups = [
         route: "/account/help-center",
       },
       {
-        label: "Quản lý rút tiền",
-        icon: <Ionicons name="camera-outline" size={22} color="#000" />,
-        route: "/account/withdrawal",
-      },
-      {
         label: "Giao diện",
         icon: <Ionicons name="phone-portrait-outline" size={22} color="#000" />,
         route: "/account/appearance",
